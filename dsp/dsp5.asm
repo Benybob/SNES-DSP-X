@@ -716,13 +716,9 @@ at_not45:
     ; ay >= ax, and not equal, so ay > ax. ratio = ax/ay, base = 90deg - atan
     ld 0x000D, dp
     mov ram, a
-    call shift15
     ld 0x000E, dp
-    mov ram, a
-    ld 0x0006, dp
-    mov a, ram
-    call udiv
-    call atan_lookup
+    mov ram, tr
+    call atan_ratio
     mov a, tr
     ld 0x4000, a
     sub tr, a
@@ -730,13 +726,9 @@ at_not45:
 at_y_smaller:
     ld 0x000E, dp
     mov ram, a
-    call shift15
     ld 0x000D, dp
-    mov ram, a
-    ld 0x0006, dp
-    mov a, ram
-    call udiv
-    call atan_lookup
+    mov ram, tr
+    call atan_ratio
 at_place:
     ld 0x0028, dp
     mov a, ram
@@ -776,46 +768,64 @@ at_out:
     call write_word
     jmp main
 
-; A = value < 32768. Writes ($07:$08) = A << 15.
-shift15:
-    ld 0x000B, dp
-    mov a, ram
-    shr1 a
-    ld 0x0007, dp
-    mov a, ram
-    ld 0x000B, dp
-    mov ram, a
-    ld 0x0001, tr
-    and tr, a
+; atan(A / tr) for 0 <= A < tr < 32768. Returns the table angle in A.
+; The table takes 8 ratio bits, so this is an 8-step restoring divide. Each
+; borrow goes from A's carry into B through shl1, which leaves the quotient
+; inverted. B stays below 256, so its own carry, which shl1 a takes in, is 0.
+atan_ratio:
+    ld 0x0000, b
     or trb, b
     shl1 a
+    sub tr, a
+    shl1 b
+    jnca ar_0
+    add tr, a
+ar_0:
     shl1 a
+    sub tr, a
+    shl1 b
+    jnca ar_1
+    add tr, a
+ar_1:
     shl1 a
+    sub tr, a
+    shl1 b
+    jnca ar_2
+    add tr, a
+ar_2:
     shl1 a
+    sub tr, a
+    shl1 b
+    jnca ar_3
+    add tr, a
+ar_3:
     shl1 a
+    sub tr, a
+    shl1 b
+    jnca ar_4
+    add tr, a
+ar_4:
     shl1 a
+    sub tr, a
+    shl1 b
+    jnca ar_5
+    add tr, a
+ar_5:
     shl1 a
+    sub tr, a
+    shl1 b
+    jnca ar_6
+    add tr, a
+ar_6:
     shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    ld 0x0008, dp
-    mov a, ram
-    ret
-
-; A = ratio 0..0x7FFF. Returns table angle in A.
-atan_lookup:
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
+    sub tr, a
+    shl1 b
+    jnca ar_7
+    add tr, a
+ar_7:
+    mov b, a
+    ld 0x00FF, tr
+    xor tr, a
     ld atan, tr
     add tr, a
     mov a, rp
