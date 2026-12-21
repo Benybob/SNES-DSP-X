@@ -370,7 +370,28 @@ class Host:
         hi = self.dsp.data_read()
         return lo | (hi << 8)
 
+    def batch(
+        self, opcode: int, head: list[int], items: list[tuple[int, ...]], outputs: int
+    ) -> list[list[int]]:
+        """ROTATE or PROJECT: send one item, read its results, repeat.
+
+        The program answers each item before it takes the next one, so
+        sending the whole list first loses results.
+        """
+        for word in [opcode, len(items), *head]:
+            self.write_word(word & 0xFFFF)
+        results = []
+        for item in items:
+            for word in item:
+                self.write_word(word & 0xFFFF)
+            results.append([self.read_word() for _ in range(outputs)])
+        return results
+
     def command(self, opcode: int, args: list[int], outputs: int) -> list[int]:
+        """Send every argument, then read every result.
+
+        Use batch() for ROTATE or PROJECT with a count above 1.
+        """
         self.write_word(opcode & 0xFFFF)
         for word in args:
             self.write_word(word & 0xFFFF)
