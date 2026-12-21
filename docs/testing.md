@@ -22,10 +22,10 @@ and leaves the three files in `build/`. The last run that produced
 the hashes below also printed:
 
 ```
-image 8192 bytes, 1266 instructions
+image 8192 bytes, 1271 instructions
 ```
 
-The assembler reports 1266 as one past the highest instruction label.
+The assembler reports 1271 as one past the highest instruction label.
 The image is padded with NOPs to 2048 instructions and with zeros to
 1024 data words.
 
@@ -47,6 +47,14 @@ Covered cases:
 - ROTATE with count 0, then IDENT still answers.
 - PROJECT of (`$0100`, `$0200`, `$0400`) through the identity matrix
   returns `$0040`, `$0080`.
+- PROJECT with Z of 0, `$003F`, `$0040`, -1/256, -1.0, and -128.0,
+  which all divide by `$0040`.
+- PROJECT results at and past the Q8.8 limit, in both signs, including
+  a quotient that does not fit in 16 bits.
+- PROJECT of 48 random points and ROTATE of 48 random points, in
+  batches of 16, against integer math in Python. Each batch is followed
+  by an IDENT to show the port is still in step.
+- MODE7 of 16 lines from scanline 112, default camera.
 - SET_MATRIX that doubles X, then PROJECT of (`$0100`, 0, `$0400`)
   returns `$0080`, 0.
 - DOT of the adjacent pairs (`$0100`, `$0200`), (0, 0), (0, 0)
@@ -64,9 +72,8 @@ the test. `docs/protocol.md` records `$5A82` for the generator in
 this repository. If the generator changes, trust the data ROM and
 update the protocol.
 
-Edges that are not in the suite: a saturated negative reciprocal
-(`$8001`), and a perspective divide that saturates and is then
-negated. The demo does not send those inputs.
+An edge that is not in the suite: a saturated negative reciprocal
+(`$8001`). The demo does not send that input.
 
 ## 65816 co-sim
 
@@ -200,9 +207,9 @@ in the script window. The pass record is the process exit code.
 SHA-256:
 
 ```
-081029499dbe5979f0ed23066b007b09238b886c5da31c2ece86e13d54b4ea37  dsp5.bin
+782f737f33c1138f14ecf70b4259d7cf4793ad999de9e8f19192314cb98d830a  dsp5.bin
 bf8d34799c19b0e50991b60ad3458ad8ab4f926ad9fba55de0515fcad15cdc9c  dsp5-demo.sfc
-dd3cdba8aec9c8823be2c868a91a2df3b6cbfc6e6452ddaf711bf3aebc13ac7a  dsp5-demo-mesen.sfc
+086b2b36029a551a0d91bfc760ce9c081acf3692108b8c1864a1f4ce5f5c54ed  dsp5-demo-mesen.sfc
 ```
 
 These are hashes of this project's output. They are not related to

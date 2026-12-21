@@ -96,7 +96,7 @@ The demo records the failure path as `NOT DSP5` and status 1. `F:\Games\Homebrew
 
 ## Commands, after IDENT succeeds
 
-The opcode is the low byte of the first word. The high byte is ignored. Send the fixed argument count, then read the fixed result count. Read every result before the next opcode. Full examples and rounding rules are in `docs/protocol.md`.
+The opcode is the low byte of the first word. The high byte is ignored. Send the fixed argument count, then read the fixed result count. For `ROTATE` and `PROJECT`, send one point, read its two result words, then send the next point. Sending the whole list first loses results without an error. Read every result before the next opcode. Full examples and rounding rules are in `docs/protocol.md`.
 
 | Opcode | Name | Arguments | Results |
 | --- | --- | --- | --- |

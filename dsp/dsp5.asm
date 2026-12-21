@@ -1249,7 +1249,8 @@ row3:
 project_one:
     ret
 
-; Divide signed A (Q8.8) by rz in $32. Result in A.
+; Divide signed A (Q8.8) by rz in $32. Result in A, limited to
+; 0x8001..0x7FFF. rz below 0x0040, negative included, divides by 0x0040.
 project_div:
     ld 0x0036, dp
     mov a, ram
@@ -1293,9 +1294,12 @@ pd_sv:
     mov a, ram
     ld 0x0032, dp
     mov ram, a
+    or trb, a
+    jsa0 pd_znear
     ld 0x0040, tr
     sub tr, a
     jnca pd_zok
+pd_znear:
     ld 0x0040, a
     jmp pd_zst
 pd_zok:
@@ -1305,6 +1309,11 @@ pd_zst:
     ld 0x0006, dp
     mov a, ram
     call udiv
+    ; udiv is unsigned and returns 0xFFFF on overflow. Clamp before the sign.
+    or trb, a
+    jnsa0 pd_fits
+    ld 0x7FFF, a
+pd_fits:
     ld 0x0004, dp
     mov a, ram
     ld 0x0026, dp

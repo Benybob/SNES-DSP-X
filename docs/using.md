@@ -127,6 +127,11 @@ CPU.
 The opcode word's low byte is the command. Then the arguments, then
 you read exactly the result count from `protocol.md`.
 
+`ROTATE` and `PROJECT` go one point at a time. After the count (and the
+angle, for `ROTATE`), send one point, read its two result words, then
+send the next. Sending every point first loses results without an
+error. `MODE7` results are read straight through after the count.
+
 `ROTATE`, `PROJECT`, and `MODE7` take a count of 1 to 16. Zero is
 legal and returns no result words. `MODE7` with a count of zero still
 consumes the scanline number. A count above 16 is not clamped.

@@ -83,6 +83,23 @@ answer, the chip waits for another opcode. A count of zero on
 `ROTATE`, `PROJECT`, or `MODE7` consumes the count and returns no
 result words.
 
+`ROTATE` and `PROJECT` answer each point before they take the next one.
+Send the opcode, the count, and for `ROTATE` the angle. Then, for each
+point, send its words and read its two result words. Do not send the
+whole list first: the chip is waiting for a read, takes the next write
+in its place, and the results are lost without an error.
+
+```
+out to DSP:   0007 0002 4000
+out to DSP:   0100 0000
+in from DSP:  0000 0100
+out to DSP:   0200 0000
+in from DSP:  0000 0200
+```
+
+`MODE7` takes no words per line, so its results are read straight
+through after the count.
+
 ### `$00` IDENT
 
 No arguments. Two result words: `$00D5`, then version `$0100`.
@@ -196,7 +213,7 @@ a negative reciprocal.
 ### `$07` ROTATE
 
 One count (`1` to `16`), one angle, then `count` pairs of Q8.8 X,Y.
-Each pair comes back as X', Y':
+Each pair comes back as X', Y' before the next pair is sent:
 
 ```
 X' = X * cos - Y * sin
@@ -216,7 +233,7 @@ A count of 0 returns no words. A count above 16 is not clamped; send
 
 One count (`1` to `16`), then `count` points of Q8.8 X, Y, Z.
 Each point is multiplied by the stored matrix. The result is two
-Q8.8 screen words:
+Q8.8 screen words, read before the next point is sent:
 
 ```
 sx = (rx << 8) / rz
@@ -224,7 +241,8 @@ sy = (ry << 8) / rz
 ```
 
 If `rz` is below `$0040` (0.25), including zero and negative values,
-the divisor used is `$0040`. A count of 0 returns no words.
+the divisor used is `$0040`. A result too large for Q8.8 is limited to
+`$7FFF`, or `$8001` when it is negative. A count of 0 returns no words.
 
 With the identity matrix:
 

@@ -134,7 +134,7 @@ That command runs the host suite, the co-sim, and the launch-menu test, then wri
 
 | File | Size | Role |
 | --- | --- | --- |
-| `build/dsp5.bin` | 8192 | Program image. 1266 instructions are used; the rest is NOP padding. |
+| `build/dsp5.bin` | 8192 | Program image. 1271 instructions are used; the rest is NOP padding. |
 | `build/dsp5-demo.sfc` | 32768 | LoROM the EverDrive menu can list. |
 | `build/dsp5-demo-mesen.sfc` | 40960 | The same ROM with `dsp5.bin` appended for Mesen. |
 
@@ -195,8 +195,9 @@ same.
    A timeout, or any other pair, means this program is not loaded.
    Keep the game's own math and do not send another word.
 3. Poll RQM before every byte. The demo gives up after 16384 polls.
-4. Send a batch. `ROTATE` and `PROJECT` take 1 to 16 points. Read
-   every result word before the next opcode.
+4. Send a batch. `ROTATE` and `PROJECT` take 1 to 16 points. Send one
+   point, read its two result words, then send the next. Read every
+   result word before the next opcode.
 
 LoROM data is `$xx8000` and status is `$xxC000` in banks `$30`–`$3F`
 and `$B0`–`$BF`. The demo uses `$308000` and `$30C000`. HiROM data is

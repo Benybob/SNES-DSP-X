@@ -67,7 +67,7 @@ Boot check, once:
 - DSP-5 answers `$00D5`, then version `$0100`.
 - Any other pair, or a timeout, means keep the original routines for the rest of the session. Do not send `SET_MATRIX` or anything else. A DSP-1 style program treats opcode `$00` as a multiply, and extra words desynchronize it.
 
-Opcode is the low byte. The high byte is ignored. Each command has a fixed argument count and a fixed result count. Read every result word before the next opcode.
+Opcode is the low byte. The high byte is ignored. Each command has a fixed argument count and a fixed result count. For `ROTATE` and `PROJECT`, send one point, read its two result words, then send the next point. Sending the whole list first loses results without an error. Read every result word before the next opcode.
 
 | Opcode | Name | Arguments | Results |
 | --- | --- | --- | --- |
