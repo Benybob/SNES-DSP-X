@@ -22,10 +22,10 @@ and leaves the three files in `build/`. The last run that produced
 the hashes below also printed:
 
 ```
-image 8192 bytes, 1271 instructions
+image 8192 bytes, 1273 instructions
 ```
 
-The assembler reports 1271 as one past the highest instruction label.
+The assembler reports 1273 as one past the highest instruction label.
 The image is padded with NOPs to 2048 instructions and with zeros to
 1024 data words.
 
@@ -207,9 +207,9 @@ in the script window. The pass record is the process exit code.
 SHA-256:
 
 ```
-782f737f33c1138f14ecf70b4259d7cf4793ad999de9e8f19192314cb98d830a  dsp5.bin
+c199bf2cbe07ab14ec1fc08673d8ce6e0434b67039ec3b61f6423f4e951a2bb5  dsp5.bin
 bf8d34799c19b0e50991b60ad3458ad8ab4f926ad9fba55de0515fcad15cdc9c  dsp5-demo.sfc
-086b2b36029a551a0d91bfc760ce9c081acf3692108b8c1864a1f4ce5f5c54ed  dsp5-demo-mesen.sfc
+3405d7dcbc9214e910d0bac873fb5e9291f1fd6267e1881818593018ccd1b0ab  dsp5-demo-mesen.sfc
 ```
 
 These are hashes of this project's output. They are not related to

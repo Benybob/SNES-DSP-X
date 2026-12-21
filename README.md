@@ -134,7 +134,7 @@ That command runs the host suite, the co-sim, and the launch-menu test, then wri
 
 | File | Size | Role |
 | --- | --- | --- |
-| `build/dsp5.bin` | 8192 | Program image. 1271 instructions are used; the rest is NOP padding. |
+| `build/dsp5.bin` | 8192 | Program image. 1273 instructions are used; the rest is NOP padding. |
 | `build/dsp5-demo.sfc` | 32768 | LoROM the EverDrive menu can list. |
 | `build/dsp5-demo-mesen.sfc` | 40960 | The same ROM with `dsp5.bin` appended for Mesen. |
 
