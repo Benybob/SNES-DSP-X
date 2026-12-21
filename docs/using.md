@@ -6,16 +6,17 @@ DSP-1 game uses. The command set is the one in `protocol.md`. This
 file is how to call it without hanging the game, and which work is
 worth sending.
 
-The stock Super EverDrive X6 menu does not load `DSP5.BIN`. It keeps
-using `DSP1.BIN` through `DSP4.BIN` for the games those files belong
-to. A ROM you boot from that menu must treat a failed `IDENT` as
-normal and keep running on the 65816. The DSP path is what you test
-in an emulator that accepts this image, and what a future loader will
-bind.
+An unmodified Krikzz menu does not load `DSP5.BIN`. It keeps using
+`DSP1.BIN` through `DSP4.BIN` for the games those files belong to.
+The owner's X6 boots a private menu, not included here, that loads
+`DSP5.BIN` when the 21-byte title starts with `DSP5` and the type
+byte already requests a DSP. Every caller still treats a failed
+`IDENT` as a reason to stay on the 65816. Test the DSP path in an
+emulator that accepts this image.
 
 Do not replace `SNESOS.SMC`, `xdsp-core.rbf`, or the five stock DSP
 images. A running game cannot upload a new program through the data
-register.
+register. The menu binary is not part of this repository.
 
 ## What the chip will and will not do
 
@@ -53,7 +54,7 @@ bank.
 | Type | `$03` | `$03` when the game had no SRAM. `$05` when it already had SRAM and a battery. |
 | ROM size | log2 of the kilobytes, `$05` = 32 KB | Leave it, unless you also grow the ROM. |
 | SRAM | `$00` | Leave the game's value. |
-| Title | 21 bytes, space padded | Leave the game's title. |
+| Title | 21 bytes, space padded | On the owner's X6, the first four characters must be `DSP5`. The other 17 can name the game. An unmodified Krikzz menu ignores that prefix. |
 
 Avoid these titles if you want Mesen to keep the DSP1B slot, which is
 the slot that still honors an appended image: `PILOTWINGS`,
@@ -181,12 +182,12 @@ software framebuffer to "use the DSP."
 | File | Size | Use |
 | --- | --- | --- |
 | `build/dsp5.bin` | 8192 | The program. Append this, or hand it to a loader. |
-| `build/dsp5-demo.sfc` | 32768 | LoROM the menu can list. On a stock menu it prints `NOT DSP5`. |
+| `build/dsp5-demo.sfc` | 32768 | LoROM the menu can list. Title `DSP5 DEMO`, type `$03`. An unmodified menu prints `NOT DSP5`. The owner's menu should return `$00D5`. |
 | `build/dsp5-demo-mesen.sfc` | 40960 | The demo with `dsp5.bin` on the end. |
 
-A new LoROM can follow the demo: map `$20` or `$30`, type `$03`, your
-own title, your own code, and the same port routines. Call `IDENT`
-before any other opcode.
+A new LoROM can follow the demo: map `$20` or `$30`, type `$03`, a
+title that starts with `DSP5`, your own code, and the same port
+routines. Call `IDENT` before any other opcode.
 
 ## Mesen
 

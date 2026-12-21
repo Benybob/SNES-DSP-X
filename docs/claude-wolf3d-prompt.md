@@ -46,7 +46,7 @@ Read these before you write a driver. They are the contract. If this prompt and 
 - `C:\Users\sullins server\Documents\snes-dsp5\snes\demo.asm`
 - `C:\Users\sullins server\Documents\snes-dsp5\build\dsp5.bin` (8192 bytes)
 
-Do not modify `F:\SPED\SNESOS.SMC`, `F:\SPED\xdsp-core.rbf`, or `DSP1.BIN`, `DSP1B.BIN`, `DSP2.BIN`, `DSP3.BIN`, `DSP4.BIN`. Do not invent X6 register addresses. Do not put Nintendo DSP firmware or its checksums in the hack. The stock menu will not load `DSP5.BIN`. A running game cannot upload a DSP program through the data port.
+Do not modify `F:\SPED\SNESOS.SMC`, `F:\SPED\xdsp-core.rbf`, or `DSP1.BIN`, `DSP1B.BIN`, `DSP2.BIN`, `DSP3.BIN`, `DSP4.BIN`. Do not invent X6 register addresses. Do not put Nintendo DSP firmware or its checksums in the hack. This card loads `DSP5.BIN` only when the 21-byte title starts with `DSP5` and the type byte is `$03` or `$05`. The original title `wolfenstein 3d` does not qualify. A running game cannot upload a DSP program through the data port. Read `docs/claude-x6-dsp5-access-prompt.md` before writing the driver.
 
 ## How the hack talks to DSP-5
 
@@ -131,7 +131,7 @@ Play the headerless original in Mesen and note the viewport, the turn speed, and
 
 In order:
 
-1. Strip the copier header. Boot the 1 MB file. Confirm map `$31`, title `wolfenstein 3d`.
+1. Strip the copier header. Boot the 1 MB file. Confirm map `$31` and the original title `wolfenstein 3d`. Then set the 21-byte title so it starts with `DSP5`, for example `DSP5 WOLFENSTEIN`. Keep map `$31`.
 2. Find the raycast and sprite projection. Note the banks. Move instruction fetch of the column loop and the sprite setup to a fast bank without moving the data the loop reads, unless those reads are also on the critical path.
 3. Add the DSP driver and the `IDENT` fallback. Type byte `$03`. Checksum rebuilt. Game still finishes the first level with the DSP absent.
 4. Replace only the sprite-projection or yaw-sine call sites you have proved, and only when `IDENT` was `$00D5`. Same sprites on screen, same walls. Compare a frame against the original.
@@ -148,6 +148,6 @@ Two builds:
 - Patched ROM, no appended image. Must boot on Mesen and on the X6, play the original first level, and take the fallback when ident fails.
 - Patched ROM plus `dsp5.bin`. Must boot in Mesen, pass ident, and show the same level with DSP-backed sprite math.
 
-Copy the no-append ROM to `F:\Games\Homebrew\` only after both of those have been seen. Leave the 40 KB-style mistake alone: this game is 1 MB, which is a legal menu size. The Mesen file is 1 MB + 8 KB. Do not put the +8 KB file in `Games`. The stock menu still will not bind `DSP5.BIN`, so the cart run is the fallback path. That is the expected result until a loader exists.
+Copy the no-append ROM to `F:\Games\Homebrew\` only after both of those have been seen. Leave the 40 KB-style mistake alone: this game is 1 MB, which is a legal menu size. The Mesen file is 1 MB + 8 KB. Do not put the +8 KB file in `Games`. On the X6 the menu binds `DSP5.BIN` from the title, so the cart file is the 1 MB ROM alone. `IDENT` still has to fall back if the answer is not `$00D5` `$0100`. The console has not shown that success screen yet.
 
 Write a short note next to the patch: header bytes you changed, which routines moved to a fast bank, which call sites use which opcode, and the Mesen command you actually ran.

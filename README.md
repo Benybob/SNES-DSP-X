@@ -7,10 +7,12 @@ This tree also builds a 32 KB LoROM demo that talks to the chip and
 prints one line per command.
 
 The image uses the same port a DSP-1 game uses. It does not replace
-the five firmware files the stock menu loads, and it does not change
-the FPGA bitstream. The stock menu has no slot for this file. A game
-that wants DSP-5 needs a loader that selects `DSP5.BIN`, or an emulator
-that accepts the image directly.
+the five firmware files a retail DSP game loads, and it does not change
+the FPGA bitstream. An unmodified Krikzz menu has no slot for this
+file. The owner's X6 boots a private menu that loads `DSP5.BIN` when
+the ROM title starts with `DSP5` and the header already requests a
+DSP. That menu is not in this repository. Mesen can also run the image
+when it is appended to the ROM.
 
 [How it works](#how-it-works) is the short version. [docs/using.md](docs/using.md)
 is the guide for a ROM hack or a homebrew: which port to use, how to
@@ -111,6 +113,8 @@ docs/using.md            calling DSP-5 from a hack or a homebrew
 docs/menu.md             the launch menu that appends DSP-5 for Mesen
 docs/testing.md          what was run and how to run it again
 docs/card.md             where the files go on a Super EverDrive X6
+docs/claude-x6-dsp5-access-prompt.md
+                         paste-ready note for a caller on this X6
 menu/menu.py             list library.txt and start Mesen
 menu/library.txt         title, ROM path, and which DSP image to use
 ```
@@ -154,22 +158,24 @@ DSP-1B program.
 
 ## On the Super EverDrive X6
 
-`docs/card.md` is the copy procedure. The stock menu boots
-`Games\Homebrew\DSP5 Demo.sfc` and the screen says `NOT DSP5`. That
-line is the detection working. The menu loaded its usual DSP program,
-the demo's IDENT check did not see `$00D5`, and the demo stopped
-instead of feeding more words to the wrong program.
+`docs/card.md` is the copy procedure. An unmodified Krikzz menu boots
+`Games\Homebrew\DSP5 Demo.sfc` and the screen says `NOT DSP5`, because
+that menu never opens `DSP5.BIN`. The owner's card now boots a private
+build of the same menu. A ROM whose 21-byte title starts with `DSP5`,
+and whose type byte already requests a DSP (`$03` with no save RAM,
+`$05` with save RAM), is given `SPED\DSP\DSP5.BIN`. The demo's title
+is `DSP5 DEMO` and its type is `$03`, so that card should show the
+signature `$00D5`. The console has not been watched on this build yet.
+`IDENT` is still the check. A failed check stops the command list.
 
-Leave these files alone when you install DSP-5:
+Leave these files alone:
 
-- `SPED\SNESOS.SMC`
 - `SPED\xdsp-core.rbf`
 - `SPED\DSP\DSP1.BIN`, `DSP1B.BIN`, `DSP2.BIN`, `DSP3.BIN`, `DSP4.BIN`
 
-`SPED\DSP\DSP5.BIN` is an extra name. The stock menu ignores it. It is
-there for a later loader. A running game cannot upload a new program
-through the data port. The registers that loader would write are not
-published, so this tree does not replace `SNESOS.SMC`.
+Do not commit a menu binary to this tree. A running game cannot upload
+a new program through the data port. The X-series register map is not
+published.
 
 `python menu/menu.py` is the menu that can select DSP-5. It appends
 `build/dsp5.bin` and opens the result in Mesen. `docs/menu.md` has the
@@ -181,8 +187,10 @@ started unchanged.
 `docs/using.md` is the full guide. The shape of every caller is the
 same.
 
-1. Set the cartridge type byte to `$03` so the DSP window is decoded.
-   Leave the map byte alone unless you are also choosing LoROM or HiROM.
+1. Set the cartridge type byte to `$03` (or `$05` if the game already
+   has save RAM) so the DSP window is decoded. On the owner's X6, also
+   start the 21-byte title with `DSP5`. Leave the map byte alone unless
+   you are also choosing LoROM or HiROM.
 2. At boot, send `IDENT` (`$00`). DSP-5 returns `$00D5` then `$0100`.
    A timeout, or any other pair, means this program is not loaded.
    Keep the game's own math and do not send another word.
@@ -197,11 +205,13 @@ Use a bank the game does not already occupy. Q8.8 products stay exact
 while both factors are in about -8 to +8. A count above 16 is not
 clamped.
 
-On a stock Super EverDrive X6 menu the demo boots and prints
-`NOT DSP5`. That menu does not select `DSP5.BIN`. Test the DSP path
-in an emulator that can load `build/dsp5.bin`. Mesen 2.1.1 does that
-when the file size masked with `$7FFF` equals `$2000`, which is a
-power-of-two ROM with this 8192-byte image appended.
+An unmodified Krikzz menu prints `NOT DSP5` for the demo. The owner's
+menu should print the `$00D5` signature for a title that starts with
+`DSP5`. Test the DSP path in Mesen either way. Mesen 2.1.1 loads
+`build/dsp5.bin` when the file size masked with `$7FFF` equals
+`$2000`, which is a power-of-two ROM with this 8192-byte image
+appended. `docs/claude-x6-dsp5-access-prompt.md` is the note to hand
+to another coder.
 
 ## Maintainer notes
 

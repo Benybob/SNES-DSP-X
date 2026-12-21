@@ -1,11 +1,13 @@
 # DSP-5 launch menu
 
-The stock Super EverDrive menu loads one of five files from `SPED/DSP`
+An unmodified Krikzz menu loads one of five files from `SPED/DSP`
 before the game starts: `DSP1.BIN`, `DSP1B.BIN`, `DSP2.BIN`, `DSP3.BIN`,
-or `DSP4.BIN`. Those names are in the menu program. `DSP5.BIN` is not.
-A game that is already running cannot upload a new program through the
-data port. The cartridge registers a replacement menu would write have
-not been published. This repository does not replace `SNESOS.SMC`.
+or `DSP4.BIN`. `DSP5.BIN` is not one of those names. The owner's X6
+boots a private build that also opens `DSP5.BIN` when the ROM title
+starts with `DSP5` and the header already requests a DSP. That build
+is not in this repository. A game that is already running cannot
+upload a new program through the data port. The X-series registers
+have not been published.
 
 `menu/menu.py` is the menu that can select DSP-5. It reads
 `menu/library.txt` and, for a line whose third field is `5`, appends
@@ -34,6 +36,7 @@ first. If the file already ends with this `dsp5.bin`, it is not
 appended again.
 
 Add a hack or a homebrew by adding one line. The ROM still has to
-follow `docs/using.md`: type byte `$03`, `IDENT` first, and its own
-math when the answer is not `$00D5` `$0100`. On the X6, boot that ROM
-from the stock menu and the fallback is what runs.
+follow `docs/using.md`: type byte `$03` or `$05`, a title that starts
+with `DSP5` on the owner's X6, `IDENT` first, and its own math when
+the answer is not `$00D5` `$0100`. On an unmodified Krikzz menu the
+fallback is what runs.
