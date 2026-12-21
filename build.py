@@ -1,4 +1,4 @@
-"""Build DSP-5, assemble the demo, and run both test suites.
+"""Build DSP-5, assemble the demo, and run the test suites.
 
     python build.py
 
@@ -19,9 +19,11 @@ sys.path.insert(0, str(ROOT))
 def main() -> None:
     from tests.test_host import main as host_main
     from tests.test_demo import main as demo_main
+    from tests.test_menu import main as menu_main
 
     host_main()
     demo_main()
+    menu_main()
 
 
 if __name__ == "__main__":

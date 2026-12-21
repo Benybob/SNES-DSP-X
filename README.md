@@ -108,8 +108,11 @@ tests/test_demo.py       65816 smoke test and the demo co-sim
 tests/mesen_demo.lua     Mesen 2.1.1 headless check
 docs/protocol.md         port, formats, and every command
 docs/using.md            calling DSP-5 from a hack or a homebrew
+docs/menu.md             the launch menu that appends DSP-5 for Mesen
 docs/testing.md          what was run and how to run it again
 docs/card.md             where the files go on a Super EverDrive X6
+menu/menu.py             list library.txt and start Mesen
+menu/library.txt         title, ROM path, and which DSP image to use
 ```
 
 `build/` and `snes/font.bin` are generated. They are listed in
@@ -123,7 +126,7 @@ Python 3.12 is enough. There are no packages to install.
 python build.py
 ```
 
-That command runs the host suite and the co-sim, then writes:
+That command runs the host suite, the co-sim, and the launch-menu test, then writes:
 
 | File | Size | Role |
 | --- | --- | --- |
@@ -165,7 +168,13 @@ Leave these files alone when you install DSP-5:
 
 `SPED\DSP\DSP5.BIN` is an extra name. The stock menu ignores it. It is
 there for a later loader. A running game cannot upload a new program
-through the data port.
+through the data port. The registers that loader would write are not
+published, so this tree does not replace `SNESOS.SMC`.
+
+`python menu/menu.py` is the menu that can select DSP-5. It appends
+`build/dsp5.bin` and opens the result in Mesen. `docs/menu.md` has the
+library format. A line with DSP `none`, `1`, `1b`, `2`, `3`, or `4` is
+started unchanged.
 
 ## Using it from a hack or a homebrew
 

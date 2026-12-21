@@ -1,0 +1,7 @@
+# title | ROM path | dsp
+# dsp is 5, 1, 1b, 2, 3, 4, or none.
+# Paths are relative to the repository root unless they are absolute.
+# A dsp of 5 makes this menu append build/dsp5.bin for Mesen.
+# The stock Super EverDrive menu does not read this file.
+
+DSP5 Demo | build/dsp5-demo.sfc | 5
