@@ -181,9 +181,99 @@ def ref_sprite(dx: int, dy: int, sine: int, cosine: int, width: int) -> list[int
     return [half, first & 0xFFFF, last & 0xFFFF, (width << 8) // wide]
 
 
+def ref_polygon(screen, x, y, zoom, shape):
+    """POLYGON's exact arithmetic: first row and one word per row, or None when out of view."""
+    x_scale, x_offset, width, y_scale, y_offset, height = screen
+
+    def size(value):
+        return ((value * zoom) & 0xFFFF) >> 6
+
+    def column(value):
+        return x_offset + (value * x_scale >> 14)
+
+    def row(value):
+        return y_offset + (value * y_scale >> 14)
+
+    wide, tall, count = size(shape[0]), size(shape[1]), shape[2]
+    left, top = x - (wide >> 1), y - (tall >> 1)
+    if left >= width or left + wide < 0 or top >= height or top + tall < 0:
+        return None
+    a, b, line = left + size(shape[3]), left + size(shape[4]), top
+    last, rows = None, []
+    for i in range(count):
+        dy, da, db = shape[5 + 3 * i:8 + 3 * i]
+        end = max(top + size(dy) - (i == count - 1), line)
+        a2, b2, high = left + size(da), left + size(db), end - line
+        for step in range(max(high, 1)):
+            at = line + step
+            if at >= height:
+                return row(max(top, 0)), rows
+            if at < 0 or row(at) == last:
+                continue
+            last = row(at)
+            edges = [
+                p + (1 if q >= p else -1) * (step * abs(q - p) // high) if high else p
+                for p, q in ((a, a2), (b, b2))
+            ]
+            low, far = min(edges), max(edges)
+            if far < 0 or low >= width:
+                rows.append(0x00FF)
+            else:
+                rows.append(column(min(far, width - 1)) << 8 | column(max(low, 0)))
+        line, a, b = end, a2, b2
+    return row(max(top, 0)), rows
+
+
+def polygon(host, x, y, zoom, shape):
+    data = list(shape) + [0] * (len(shape) % 2)
+    words = [x & 0xFFFF, y & 0xFFFF, zoom] + [data[i] | data[i + 1] << 8 for i in range(0, len(data), 2)]
+    host.write_word(0x0013)
+    for word in words:
+        host.write_word(word)
+    first = host.read_word()
+    if first == 0xFFFF:
+        return None
+    rows = []
+    while (word := host.read_word()) != 0x00FE:
+        rows.append(word)
+        assert len(rows) <= 256, "POLYGON never ends"
+    return first, rows
+
+
+def polygon_tests(host, ordered) -> None:
+    """SCREEN and POLYGON."""
+    check(host, ordered, "SCREEN", 0x0012, [0x4000, 0, 256, 0x4000, 0, 224], [0x0012])
+    check(
+        host, ordered, "POLYGON triangle", 0x0013, [0x0064, 0x0032, 0x0040, 0x0408, 0x0401, 0x0404, 0x0800],
+        [0x0030, 0x6464, 0x6563, 0x6662, 0x00FE],
+    )
+    check(host, ordered, "POLYGON off view", 0x0013, [400, 50, 64, *[1032, 1025, 1028, 2048]], [0xFFFF])
+    rng = random.Random(19)
+    screens = [
+        (0x4000, 0, 256, 0x4000, 0, 224), (11456, 16, 320, 13108, 0, 200),
+        (0x2000, 0, 512, 0x2000, 0, 448), (0x4000, 32, 192, 0x4000, 16, 160),
+    ]
+    seen = 0
+    for index in range(300):
+        screen = screens[index * len(screens) // 300]
+        if index * len(screens) % 300 < len(screens):
+            assert host.command(0x0012, list(screen), 1) == [0x0012]
+        zoom = rng.choice((64, 64, rng.randint(1, 512)))
+        wide, tall, count = rng.randint(0, 255), rng.randint(0, 255), rng.randint(1, 12)
+        shape = [wide, tall, count, rng.randint(0, wide), rng.randint(0, wide)]
+        for down in sorted(rng.randint(0, tall) for _ in range(count)):
+            shape += [down, rng.randint(0, wide), rng.randint(0, wide)]
+        x, y = rng.randint(-40, screen[2] + 40), rng.randint(-40, screen[5] + 40)
+        want, got = ref_polygon(screen, x, y, zoom, shape), polygon(host, x, y, zoom, shape)
+        assert got == want, f"POLYGON {screen} {x} {y} {zoom} {shape}: got {got} expected {want}"
+        seen += got is not None
+    check(host, ordered, "IDENT after POLYGON", 0x0000, [], [0x00D5, 0x0100])
+    print(f"  ok  POLYGON random, {seen} in view, word for word")
+
+
 def view_tests(host, ordered) -> None:
     """SET_VIEW, ANGLES, WALL, SPRITE, and BILLBOARD."""
-    check(host, ordered, "CAPS", 0x000C, [], [0x0011])
+    check(host, ordered, "CAPS", 0x000C, [], [0x0013])
     view = [0x0800, 0x0800, 0, FOCAL, CENTRE, HEIGHT, SETBACK, COLUMNS, 0, 0x7FFF]
     check(host, ordered, "SET_VIEW", 0x000D, view, [0x000D])
     check(host, ordered, "ANGLES ahead and left", 0x000E, [0x0A00, 0x0800, 0x0800, 0x0600], [0x0000, 0x4000])
@@ -432,6 +522,7 @@ def main() -> None:
     )
     view_tests(host, ordered)
     billboard_tests(host, ordered)
+    polygon_tests(host, ordered)
     # The view has its own memory. The matrix that doubles X is still there.
     check(host, ordered, "PROJECT after the view tests", 0x0008, [1, 0x0100, 0x0000, 0x0400], [0x0080, 0x0000])
     print("all host tests passed")

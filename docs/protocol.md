@@ -321,19 +321,19 @@ One result word: `$FFFF`. No further argument words are consumed.
 The next word the SNES sends is a new opcode. `$00EE` is the value
 the demo uses for this check.
 
-Opcodes `$0C` to `$11` were added after the first release. `IDENT` still
+Opcodes `$0C` to `$13` were added after the first release. `IDENT` still
 returns version `$0100`, because every older command answers as before.
 Send `CAPS` to find out whether they are there.
 
 ### `$0C` CAPS
 
 No arguments. One result word: the highest opcode this program knows,
-`$0011`. The first release does not know `$0C` and returns `$FFFF`, like
+`$0013`. The first release does not know `$0C` and returns `$FFFF`, like
 any unknown opcode, so this is safe to send after a good `IDENT`.
 
 ```
 in:  000C
-out: 0011
+out: 0013
 ```
 
 ### `$0D` SET_VIEW
@@ -483,6 +483,69 @@ and the focal length must be at least 16 columns.
 The depth can be read as soon as the chip knows the picture is in view; it
 works out the rest meanwhile. The edges are within 0.02 column of the exact
 place, and the texture within one texel or one column, whichever is more.
+
+### `$12` SCREEN
+
+How drawing coordinates map to the picture, for `POLYGON`. Six words, and one
+result word: `$0012`. Send it once before the first `POLYGON`, and again when the
+view changes. There is no default screen, and `RESET` does not clear one. Check
+that `CAPS` returns `$0013` or more.
+
+| Word | Meaning |
+| --- | --- |
+| x scale | Q2.14, below `$8000`. `$4000` is 1:1. |
+| x offset | Added after scaling. |
+| width | Of the drawing area, before scaling. |
+| y scale | Q2.14, below `$8000`. |
+| y offset | Added after scaling. |
+| height | Of the drawing area, before scaling. |
+
+A scaled x or y, with its offset, must stay at or below 255.
+
+```
+in:  0012 4000 0000 0100 4000 0000 00E0
+out: 0012
+```
+
+That is a plain 256 by 224 picture.
+
+### `$13` POLYGON
+
+The left and right edge of a filled polygon on every row it covers. The chip
+clips it to the screen. It does not draw: the SNES fills each row.
+
+| Word | Meaning |
+| --- | --- |
+| x, y | The centre of the shape, signed, in drawing coordinates. |
+| zoom | In 1/64. `$0040` is full size. 1 to `$03FF`. |
+| shape | The bytes below, two to a word, first one low. Pad an odd count with one byte. |
+
+The shape is `width`, `height`, `n`, `left`, `right`, then `n` times `y`, `left`,
+`right`. All are unsigned bytes measured from the top left of the box. The first
+pair is at the top, `y` counts down from there and must not go backwards, and the
+edges run straight from one pair to the next. `n` is 1 to 72. The two edges may
+cross. The lines filled are 0 to `last y - 2`, so a last `y` of 4 fills 3
+lines. Make the last `y` one larger if the shape must touch one below it.
+
+The first result word is the first row. **`$FFFF` means the shape is out of view,
+and no more words follow.** After any other value comes one word per row, going
+down, until an end mark:
+
+| Result | Meaning |
+| --- | --- |
+| right << 8, left | The columns to fill, both included, already clipped. |
+| `$00FF` | Nothing on this row. Go to the next one. |
+| `$00FE` | End. Not a row. |
+
+```
+in:  0013 0064 0032 0040 0408 0401 0404 0800
+out: 0030 6464 6563 6662 00FE
+```
+
+That is a triangle 8 wide and 4 high around (100, 50), after the `SCREEN` above.
+Read every word up to the end mark before the next opcode. The chip works out the
+next row while you fill this one. When the y scale puts several lines on one row,
+the first of them counts.
 
 ## What was left out
 

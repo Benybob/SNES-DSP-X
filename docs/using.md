@@ -129,7 +129,8 @@ CPU.
 
 After a good `IDENT`, send `CAPS` (`$0C`) once if you want `SET_VIEW`,
 `ANGLES`, `WALL`, or `SPRITE`. `$0010` or more means they are there,
-and `$0011` or more means `BILLBOARD` is too.
+`$0011` or more means `BILLBOARD` is too, and `$0013` or more means `SCREEN`
+and `POLYGON` are.
 `$FFFF` means the first release: use `$00` to `$0B` only.
 
 ## Calling a command
@@ -170,6 +171,9 @@ Angles are `0` through `65535` for one full turn. `0` is +X.
 `BILLBOARD` return one word when nothing is in view. When something is, three
 more follow for `SPRITE` and six for `BILLBOARD`, so look at the first word
 before you read on.
+
+`POLYGON` returns `$FFFF` when nothing is in view. Otherwise read rows until the
+end mark `$00FE`.
 
 `BILLBOARD` is the one for a new game. Its columns come clipped, with the
 texture position for the first one, so the CPU only adds `step`. `SPRITE` keeps

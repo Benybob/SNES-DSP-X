@@ -19,8 +19,9 @@ is the guide for a ROM hack or a homebrew: which port to use, how to
 detect the program, and which work belongs on the chip. [docs/protocol.md](docs/protocol.md)
 is the command contract.
 
-[examples/wolf3d](examples/wolf3d/README.md) is a real game that uses the chip,
-with what it gained and what it did not.
+[examples/wolf3d](examples/wolf3d/README.md) and
+[examples/another-world](examples/another-world/README.md) are real games that use
+the chip, with what they gained and what they did not.
 
 ## What a caller can do
 
@@ -48,8 +49,10 @@ and Mode 7 A/B/C/D are Q8.8, the same fraction the PPU uses.
 | `$0F` | WALL | Texture position and height for each column of a wall |
 | `$10` | SPRITE | Size and columns of an upright sprite, in Wolfenstein's integer math |
 | `$11` | BILLBOARD | The same for a picture of any size at any height: use this one in new work |
+| `$12` | SCREEN | Stores how drawing coordinates map to the picture |
+| `$13` | POLYGON | Left and right edge of a filled polygon on each row |
 
-`$0C` to `$11` came later. The version word is still `$0100`; `CAPS` tells
+`$0C` to `$13` came later. The version word is still `$0100`; `CAPS` tells
 the programs apart.
 
 Any other opcode returns one word, `$FFFF`, and does not consume
@@ -93,7 +96,7 @@ audio, or read WRAM.
 
 ## What this tree keeps out
 
-The program ROM is 2048 instructions and the data ROM is the sine table
+The program ROM is 2048 instructions, 7 of them still free, and the data ROM is the sine table
 plus the arctangent table. There is no prime search, no audio mixer, no
 compressor, and no pixel writer. The SNES CPU already multiplies one
 pair on its own. The chip earns the round trip when the SNES hands it a
@@ -128,6 +131,7 @@ docs/card.md             where the files go on a Super EverDrive X6
 docs/claude-x6-dsp5-access-prompt.md
                          paste-ready note for a caller on this X6
 examples/wolf3d/         Wolfenstein 3-D hack that uses the wall and sprite commands
+examples/another-world/  Another World hack that uses the polygon command
 menu/menu.py             list library.txt and start Mesen
 menu/library.txt         title, ROM path, and which DSP image to use
 ```
@@ -147,7 +151,7 @@ That command runs the host suite, the co-sim, and the launch-menu test, then wri
 
 | File | Size | Role |
 | --- | --- | --- |
-| `build/dsp5.bin` | 8192 | Program image. 1725 instructions are used; the rest is NOP padding. |
+| `build/dsp5.bin` | 8192 | Program image. 2041 instructions are used; the rest is NOP padding. |
 | `build/dsp5-demo.sfc` | 32768 | LoROM the EverDrive menu can list. |
 | `build/dsp5-demo-mesen.sfc` | 40960 | The same ROM with `dsp5.bin` appended for Mesen. |
 
