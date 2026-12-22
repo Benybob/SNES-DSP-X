@@ -1,4 +1,9 @@
-"""Build DSP5 Another World from your own copy of Out of This World (SNES, USA).
+"""Build Another World from your own copy of Out of This World (SNES, USA).
+
+    python make_another_world.py "your rom.sfc"
+
+writes the game with its own DSP-X program to build/dspx. That needs the rest of this
+repository and Python 3.11. For the version that uses the shared DSP-5 program:
 
     python make_another_world.py "your rom.sfc" "DSP5 Another World.sfc"
     python make_another_world.py "your rom.sfc" "for Mesen.sfc" --mesen ../../build/dsp5.bin
@@ -34,13 +39,17 @@ def bps(P, S):
     return bytes(o)
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (3, 5) or len(sys.argv) == 5 and sys.argv[3] != "--mesen": raise SystemExit(__doc__)
+    if len(sys.argv) not in (2, 3, 5) or len(sys.argv) == 5 and sys.argv[3] != "--mesen": raise SystemExit(__doc__)
     d = open(sys.argv[1], "rb").read()
     if len(d) % 1024 == 512: d = d[512:]          # copier header
     if hashlib.sha1(d).hexdigest() != BASE_SHA1: raise SystemExit("this is not the expected ROM (SHA-1 differs)")
     here = os.path.dirname(os.path.abspath(__file__))
     out = bps(open(os.path.join(here, "another-world-dsp5.bps"), "rb").read(), d)
     if hashlib.sha1(out).hexdigest() != OUT_SHA1: raise SystemExit("the result is wrong; nothing was written")
+    if len(sys.argv) == 2:
+        sys.path.insert(0, os.path.dirname(here))
+        from to_dspx import convert
+        convert(out, os.path.join(here, "aw.toml"), (0x56cc2, 0x56ccf)); raise SystemExit
     if len(sys.argv) == 5:
         chip = open(sys.argv[4], "rb").read()
         if len(chip) != 8192: raise SystemExit("dsp5.bin must be 8192 bytes; run build.py first")

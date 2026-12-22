@@ -1,250 +1,421 @@
-# DSP-5
+# DSP-X
 
-DSP-5 is an original program for the NEC uPD77C25, the DSP that Super
-EverDrive X6 boards with the Cyclone IV already emulate. It is an 8192-byte
-image: 2048 instructions of 24 bits, then 1024 data words of 16 bits.
-This tree also builds a 32 KB LoROM demo that talks to the chip and
-prints one line per command.
+DSP-X lets a SNES homebrew or ROM hack bring its own program for the NEC uPD77C25,
+the math chip behind DSP-1. You pick the commands your game needs, add your own, and
+number them as you like. A kit builds the chip program, the constants for your SNES
+code, and a ROM that asks for the chip.
 
-The image uses the same port a DSP-1 game uses. It does not replace
-the five firmware files a retail DSP game loads, and it does not change
-the FPGA bitstream. An unmodified Krikzz menu has no slot for this
-file. The owner's X6 boots a private menu that loads `DSP5.BIN` when
-the ROM title starts with `DSP5` and the header already requests a
-DSP. That menu is not in this repository. Mesen can also run the image
-when it is appended to the ROM.
+It needs no new hardware design and contains no Nintendo firmware. The chip program is
+original code. It runs where a uPD77C25 or a model of it is present and something loads
+the program: Mesen today, and a Super EverDrive X6 whose menu has the DSP-X rule.
 
-[How it works](#how-it-works) is the short version. [docs/using.md](docs/using.md)
-is the guide for a ROM hack or a homebrew: which port to use, how to
-detect the program, and which work belongs on the chip. [docs/protocol.md](docs/protocol.md)
-is the command contract.
+> **Status, 2026-12-22.** Everything was tested on models of the chip, not on a real one: the model in
+> this repository, and Mesen 2.1.1 for the finished ROMs. **No DSP-X program has been confirmed on a real console yet.**
 
-[examples/wolf3d](examples/wolf3d/README.md) and
-[examples/another-world](examples/another-world/README.md) are real games that use
-the chip, with what they gained and what they did not.
+This project began as **DSP-5**, one fixed program shared by all games. That program is
+full. It is frozen, still here, and games made for it keep working: see
+[docs/dsp5.md](docs/dsp5.md).
 
-## What a caller can do
+**Contents:** [Quick start](#quick-start) · [The big picture](#the-big-picture) ·
+[The chip](#the-chip) · [How the program gets into the chip](#how-the-program-gets-into-the-chip) ·
+[How the SNES and the chip talk](#how-the-snes-and-the-chip-talk) ·
+[Inside the program](#inside-the-program) · [The ID check](#the-id-check-and-the-cpu-fallback) ·
+[How the kit builds a program](#how-the-kit-builds-a-program) · [Commands](#ready-made-commands) ·
+[Where the speed comes from](#where-the-speed-comes-from) · [Limits](#limits) ·
+[Examples](#examples) · [Tests](#tests) · [Layout](#layout)
 
-The command set is fixed-width 16-bit words. Angles run from 0 to 65535
-for one full turn. Sine and cosine are Q1.15. Points, the 3×3 matrix,
-and Mode 7 A/B/C/D are Q8.8, the same fraction the PPU uses.
+## Quick start
 
-| Opcode | Name | Role |
+Python 3.11 or later, no packages.
+
+```
+python dspx/dspx.py list                        the ready-made commands and what they cost
+python dspx/dspx.py new RPG mygame              a small project with one command of its own
+python dspx/dspx.py build mygame/rpg.toml       the chip program and the constants
+python dspx/dspx.py rom mygame/rpg.toml my.sfc  the ROM for the card, and one for Mesen
+python examples/aim-demo/make_demo.py           a finished demo ROM to try in Mesen
+```
+
+The step-by-step guide, including how to write a command, is [docs/dsp-x.md](docs/dsp-x.md).
+
+## The big picture
+
+```
+ ON YOUR PC                                     ON THE SNES
+
+ rpg.toml   the commands you want               1. menu or emulator loads DSPXRPG.BIN
+ rpg.asm    your own commands                      into the chip, then starts the game
+     |                                          2. the game sends IDENT and compares the
+     v                                             answer with DSPX_SIG and DSPX_ID
+ dspx.py ----> DSPXRPG.BIN    chip program      3. match:    use the commands
+     |-------> dspxrpg.*.inc  constants            no match: use the game's own math
+     '-------> DSPXRPG.sfc    the game          4. send a command, do other work,
+                                                   collect the answer
+```
+
+There are two processors. The SNES CPU runs the game. The chip runs one small program of
+yours, over and over: wait for a command number, read the arguments, work out the answer,
+hand it back, wait again. They share no memory. All they have in common is one 16-bit
+data register and one status register.
+
+## The chip
+
+The uPD77C25 is a 16-bit signal processor.
+
+| Part | Size | What DSP-X uses it for |
 | --- | --- | --- |
-| `$00` | IDENT | Returns `$00D5` and version `$0100` |
-| `$01` | SET_MATRIX | Stores nine Q8.8 matrix words |
-| `$02` | SET_CAMERA | Stores position, angle, scale, and pitch |
-| `$03` | SINCOS | Sine and cosine of one angle |
-| `$04` | ATAN2 | Angle of an X,Y pair |
-| `$05` | DISTANCE | Integer length of dx, dy, dz |
-| `$06` | RECIPROCAL | Q1.15 reciprocal of a Q8.8 value |
-| `$07` | ROTATE | Rotates 1 to 16 points by one angle |
-| `$08` | PROJECT | Matrix times 1 to 16 points, then a perspective divide |
-| `$09` | MODE7 | A, B, C, D for 1 to 16 scanlines |
-| `$0A` | DOT | One Q8.8 dot product |
-| `$0B` | RESET | Restores the power-on matrix and camera |
-| `$0C` | CAPS | Highest opcode this program knows |
-| `$0D` | SET_VIEW | Stores a first-person view for the next four |
-| `$0E` | ANGLES | Angles from the view to both ends of a wall |
-| `$0F` | WALL | Texture position and height for each column of a wall |
-| `$10` | SPRITE | Size and columns of an upright sprite, in Wolfenstein's integer math |
-| `$11` | BILLBOARD | The same for a picture of any size at any height: use this one in new work |
-| `$12` | SCREEN | Stores how drawing coordinates map to the picture |
-| `$13` | POLYGON | Left and right edge of a filled polygon on each row |
+| Program memory | 2048 instructions of 24 bits | your commands and the routines they share |
+| Data ROM | 1024 words of 16 bits | tables, such as sine and arctangent |
+| RAM | 256 words of 16 bits | values kept between commands, and scratch |
+| Stack | 4 return addresses | calls inside the program |
+| Multiplier | 16 x 16 bits, signed | runs by itself: load `K` and `L`, and the next instruction can read the product in `M` and `N` |
+| Accumulators | `A` and `B`, each with its own flags | adding, comparing, shifting by one |
+| Pointers | `DP` into RAM, `RP` into the data ROM | both can move as part of another instruction |
 
-`$0C` to `$13` came later. The version word is still `$0100`; `CAPS` tells
-the programs apart.
+There are four kinds of instruction: work, work and return, jump or call, and load a
+constant. One work instruction can do several things at once: an operation on `A` or `B`,
+a move between two registers or memory, a step of `DP`, and a step of `RP`. That is why
+well-packed code is much faster than its length suggests.
 
-Any other opcode returns one word, `$FFFF`, and does not consume
-arguments. `docs/protocol.md` is the contract, including the examples
-the tests check.
+There is no divide instruction and no shift by many bits. Division, square roots, and
+angles are built from multiplies, single shifts, and tables, so they cost more than
+products.
 
-`PROJECT` uses the matrix only. Camera X, Y, and Z are stored, and
-`RESET` clears them. Fold a translation into the matrix, or translate
-the points, before projecting. `MODE7` reads the camera angle, scale,
-and pitch.
+A finished program is always a file of 8192 bytes:
 
-## How it works
+| Bytes | Contents |
+| --- | --- |
+| 0 to 6143 | 2048 instructions, 3 bytes each, low byte first. Unused ones are zero, which does nothing. |
+| 6144 to 8191 | 1024 table words, 2 bytes each, low byte first |
 
-The SNES never sees the multiply-accumulate unit. It sees one data
-register and one status register. Every value is a 16-bit word, low
-byte then high byte. Status bit 7 is RQM. The DSP sets that bit when
-it wants the next byte, and clears it after both bytes of a word have
-moved. Poll RQM, transfer one byte, poll again, transfer the other
-byte.
+## How the program gets into the chip
 
-The low byte of the first word is the opcode. The high byte is
-ignored. The program then takes a fixed number of argument words and
-returns a fixed number of result words. After the last result it waits
-for another opcode. An opcode it does not know returns one word,
-`$FFFF`, and does not consume arguments. The next word the SNES sends
-is a new opcode.
+**The program is loaded before the game starts. A running game cannot change it:** the
+register the SNES sees carries only data, never instructions. "Each game assigns its own
+commands" therefore happens when you build, and the loader puts that game's program in
+place at boot.
 
-Power-on and `RESET` store an identity matrix and a zero camera.
-`IDENT` does not clear that state. `SET_MATRIX` replaces the nine
-matrix words. `PROJECT` multiplies a point by that matrix and divides
-by Z. It does not subtract the camera position stored by
-`SET_CAMERA`. `SINCOS`, `ROTATE`, and `MODE7` share one angle unit:
-`0` through `65535` is a full turn, `0` is +X, and the angle increases
-counter-clockwise.
+- **Mesen.** The program is attached to the end of the ROM file as its last 8192 bytes.
+  Mesen notices the odd size and uses those bytes for the chip. The kit writes this file
+  as `DSPXRPG (Mesen).sfc`.
+- **Super EverDrive X6.** The menu reads the ROM header. When the cartridge type asks for
+  a DSP, it copies a program from `SPED/DSP` on the card into the chip and then starts the
+  game. An unmodified Krikzz menu knows only the five retail names. DSP-X needs one more
+  rule:
 
-The chip pays off when the SNES hands it a list. One sine, one
-distance, or one screen column is cheaper on the 65816, which already
-has a multiplier at `$4202` and a divider at `$4204`. A batch of up to
-16 points, or a whole run of wall columns, is the case this program is for. It cannot draw pixels, mix
-audio, or read WRAM.
+  > If the title starts with `DSPX`, open `SPED/DSP/<title up to the first space, at most
+  > 8 characters>.BIN`.
 
-## What this tree keeps out
+  `DSPXWOLF WOLFENSTEIN` opens `DSPXWOLF.BIN`. `DSP5` titles still open `DSP5.BIN`, and
+  retail games keep their own files. The menu itself is not in this repository.
+- **No loader.** The game still starts. It finds no program of its own and uses the CPU.
 
-The program ROM is 2048 instructions, 7 of them still free, and the data ROM is the sine table
-plus the arctangent table. There is no prime search, no audio mixer, no
-compressor, and no pixel writer. The SNES CPU already multiplies one
-pair on its own. The chip earns the round trip when the SNES hands it a
-list of points, a band of Mode 7 lines, or a wall.
+So three things have to agree: the **title** (`DSPX`, a code of 1 to 4 letters or digits, a
+space, then any name), the **cartridge type** (`$03`, `$04`, or `$05` for a DSP without
+RAM, with RAM, or with RAM and a battery), and the **program file**. `dspx.py rom` sets the
+first two and the checksum. The file for the card stays a plain ROM: never put the Mesen
+file on it.
 
-No Nintendo DSP firmware is in this repository. `DSP1.BIN`, `DSP1B.BIN`,
-`DSP2.BIN`, `DSP3.BIN`, and `DSP4.BIN` on a cart are left as they are.
-Do not paste those files, their bytes, or their checksums into this tree.
+## How the SNES and the chip talk
 
-No license has been chosen yet. The source here is original work for
-this project. Add a license file when you publish it.
+| Cartridge | Data register | Status register |
+| --- | --- | --- |
+| HiROM | `$006000` | `$007000` |
+| LoROM | `$308000` | `$30C000` |
+| LoROM of 1 MB or more, in Mesen | `$600000` | `$604000` |
+
+Every value is a 16-bit word, low byte first. Bit 7 of the status register is **RQM**,
+"request for master". It is the whole handshake:
+
+1. The chip reaches a point where it wants a word, or has one to give. It sets RQM and
+   waits.
+2. The SNES sees RQM and transfers both bytes. The second byte clears RQM.
+3. The chip carries on. RQM stays clear until it wants something again.
+
+The chip never interrupts the CPU and never skips ahead. If the SNES is late, the chip
+waits. If the chip is still working, RQM is clear and the SNES waits or does something
+else. So **poll RQM before every transfer, and put a limit on the wait.** This is the
+tested code in [snes/demo.asm](snes/demo.asm), with 8-bit A and 16-bit index registers:
+
+```
+wait_rqm:
+    ldy #$4000              ; give up after 16384 polls
+wait_loop:
+    lda $30C000             ; status: bit 7 is the sign
+    bmi wait_ready
+    dey
+    bne wait_loop
+    lda #$01                ; no answer
+    sta $02
+    rts
+wait_ready:
+    stz $02
+    rts
+
+dsp_write:                  ; send the word at $00
+    jsr wait_rqm
+    lda $02
+    bne write_done
+    lda $00
+    sta $308000
+    lda $01
+    sta $308000
+write_done:
+    rts
+```
+
+A command is a fixed conversation. The first word's low byte is the command number. Then
+come its arguments, then its answers. The demo's own command `AIM` is number 2. It takes a
+target and a speed, and returns the speed in x and y:
+
+| Step | Word | Meaning |
+| --- | --- | --- |
+| SNES sends | `$0002` | command 2 |
+| SNES sends | `$FFFD` | target is 3 to the left |
+| SNES sends | `$FFFC` | and 4 up |
+| SNES sends | `$0500` | fly at speed 5.0 (8 fraction bits) |
+| chip answers | `$FD00` | x speed -3.0 |
+| chip answers | `$FC00` | y speed -4.0 |
+
+Always send every argument and read every answer. If the two sides lose count, the chip
+takes your next command for an argument. That is also why a game that once ran out of
+patience must stop using the chip instead of trying again.
+
+An unknown command number answers one word, `$FFFF`, and reads no arguments.
+
+## Inside the program
+
+Every DSP-X program has the same frame around your commands:
+
+```
+reset:
+    call ...                ; only if a command needs its RAM prepared
+main:
+    ld 0x0000, trb          ; TRB is 0 when a command starts
+    call read_word          ; wait for the SNES: A = the word it sent
+    ld 0x00FF, tr
+    and tr, a               ; keep the low byte
+    jza cmd_ident           ; command 0
+    ...                     ; compare and jump to the others
+cmd_unknown:
+    ld 0xFFFF, a
+reply:
+    call write_word         ; hand A to the SNES
+    jmp main                ; and wait for the next command
+```
+
+Reading and writing the shared register look like this. Naming the register `drq` sets
+RQM; `jrqm .+0` jumps to itself for as long as RQM is set, which is how the chip waits:
+
+```
+read_word:
+    mov drq, none           ; "I want a word"
+    jrqm .+0                ; until the SNES has sent both bytes
+    mov dr, a | ret         ; take it, and return in the same instruction
+
+write_word:
+    mov a, drq              ; "here is a word"
+    jrqm .+0                ; until the SNES has read both bytes
+    ret
+```
+
+With a few commands the jump is a simple chain of comparisons. With many, the kit writes
+a small decision tree on the bits of the number, so the last command is not much
+slower to reach than the first.
+
+**RAM** has two uses. *Kept* words hold state that later commands rely on, such as the
+view that `SET_VIEW` stores for `WALL`. *Scratch* words are free for any command while it
+runs. Nothing clears RAM at power-on, so a command whose state must start at a known value
+names a routine that prepares it, and the kit calls that at `reset`.
+
+## The ID check and the CPU fallback
+
+A game must never trust that its program is there. The menu may lack the rule, the file
+may be missing or from another build, or the ROM may be running somewhere without the
+chip. So command `$00`, `IDENT`, exists in every program and answers two words:
+
+| Word | Value | Meaning |
+| --- | --- | --- |
+| 1, `DSPX_SIG` | `$00D8` | made by the DSP-X kit (DSP-5 answers `$00D5`) |
+| 2, `DSPX_ID` | differs per program | this exact build |
+
+The second word is a CRC-16 of the whole 8192-byte program, taken while the ID field is
+still zero. The same project always gives the same ID, and changing a command changes it.
+With 16 bits, two different programs could share an ID by chance, about once in 65,000.
+
+At the start of the game:
+
+1. Send `$0000` and read one word. If it is not `DSPX_SIG`, stop using the chip.
+2. Read the second word. If it is not `DSPX_ID`, stop using the chip.
+3. If any wait runs out, stop using the chip.
+
+"Stop" means send nothing more until the console is reset, and let the 65816 do the work.
+Do the same if a wait runs out later, in the middle of play. Reading one word before
+judging it matters: a retail DSP-1 treats `$0000` as a multiply and is waiting for
+arguments, so nothing else you send would mean what you intend.
+
+## How the kit builds a program
+
+A project is a short file:
+
+```toml
+code = "RPG"                 # title starts DSPXRPG, program is DSPXRPG.BIN
+title = "MY GAME"
+source = ["rpg.asm"]         # your own commands, if any
+
+[commands]
+SINCOS = 0x01                # any numbers from 0x01 to 0xFF
+MODE7 = 0x02
+SCALE = 0x10
+```
+
+`dspx.py build` then does this:
+
+1. **Reads the library**, the files in `dspx/modules`, and your own source. Each command is
+   declared with a line that says what it reads, returns, keeps, and overwrites:
+   `.command AIM cmd_aim in=3 out=2 scratch=50-54 : x and y speed to fly towards dx, dy`
+2. **Cuts the code into routines** and starts from the commands you chose. It follows every
+   call, jump, and table reference, and takes only what is reached. Two commands that use
+   the same sine routine share one copy.
+3. **Checks the RAM.** It refuses a program in which one command would overwrite what
+   another keeps, or in which two kept areas overlap.
+4. **Writes the frame**: `reset`, the main loop, and the jumps to your command numbers.
+5. **Assembles** the result with [dsp/dspasm.py](dsp/dspasm.py). If it does not fit in 2048
+   instructions, it says so.
+6. **Checks the calls.** The chip remembers 4 return addresses and gives no error past
+   that, so the kit works out the deepest nesting and refuses more.
+7. **Computes the ID**, puts it into the program, and writes the program, the finished
+   source to read, and the constants for asar, ca65, and WLA-DX. The three constant files
+   have not been run through those assemblers yet.
+
+Always use the constants and the `.BIN` from the same build.
+
+## Ready-made commands
+
+"Alone" is what a command costs beyond the 19 instructions every program has. Commands
+share routines, so together they cost less than the sum.
+
+| Command | In | Out | Alone | What it does |
+| --- | --- | --- | --- | --- |
+| `SINCOS` | 1 | 2 | 64 | sine and cosine of an angle |
+| `ATAN2` | 2 | 1 | 108 | the angle of the arrow x, y |
+| `DISTANCE` | 3 | 1 | 62 | the length of dx, dy, dz |
+| `RECIPROCAL` | 1 | 2 | 128 | 1 / x |
+| `DOT` | 6 | 1 | 36 | a dot product |
+| `ROTATE` | list | list | 106 | turns up to 16 points by one angle |
+| `SET_MATRIX` | 9 | 1 | 36 | stores a 3 x 3 matrix |
+| `PROJECT` | list | list | 268 | up to 16 3D points to screen positions |
+| `SET_CAMERA` | 6 | 1 | 33 | stores the camera for `MODE7` |
+| `MODE7` | 2 | list | 245 | A, B, C, D for up to 16 lines |
+| `RESET` | 0 | 1 | 24 | identity matrix, camera at 0 |
+| `SET_VIEW` | 10 | 1 | 191 | stores the eye for the next four |
+| `ANGLES` | 4 | 2 | 294 | the angles to both ends of a wall |
+| `WALL` | 5 | list | 447 | texture position and height of each column of a wall |
+| `SPRITE` | 3 | list | 362 | a square sprite, in Wolfenstein's rounding |
+| `BILLBOARD` | 6 | list | 594 | size and place of any upright picture |
+| `SCREEN` | 6 | 1 | 14 | stores the drawing scale for `POLYGON` |
+| `POLYGON` | list | list | 397 | left and right end of each row of a shape |
+| `CAPS` | 0 | 1 | 4 | the highest command number, for code that came from DSP-5 |
+
+They answer word for word what DSP-5 answers. [docs/protocol.md](docs/protocol.md) has
+every argument, result, and example. The number formats are the same everywhere:
+
+| Name | Meaning |
+| --- | --- |
+| Angle | 0 to 65535 is one full turn, 0 points to +X, counter-clockwise |
+| Q8.8 | signed, 8 fraction bits: `$0100` is 1 |
+| Q1.15 | signed fraction: `$7FFF` is just under 1 |
+
+## Where the speed comes from
+
+The chip is not automatically faster. Each word costs the SNES a status check and a
+transfer, and the CPU has its own multiplier (`$4202`) and divider (`$4204`). Two things
+decide whether a command pays.
+
+**A few words in, a lot of work out.** One multiply on the chip loses to the CPU. A sine,
+an angle, or a distance is a closer race. A whole wall or polygon wins clearly.
+
+**Both processors working at once.** The best commands use the chip while the CPU is busy
+anyway:
+
+```
+ waiting:      SNES  send |  wait .......... | read | draw column
+               chip       |  work            |      |
+
+ overlapping:  SNES  read 1 | draw column 1 | read 2 | draw column 2 | read 3
+               chip         | work on 2     |        | work on 3     |
+```
+
+`WALL` and `POLYGON` work this way. The chip hands over one column or row and starts on the
+next while the SNES draws. In the Wolfenstein example, asking for one angle at a time
+gained under 1 picture a second. Handing over whole walls gained about 5.
+
+## Limits
+
+- The chip cannot draw, play sound, or read the ROM, WRAM, video memory, or the card.
+- It cannot be reprogrammed while a game runs, and one game has one program.
+- It does not make the SNES CPU faster.
+- It takes the place of any other cartridge chip. A Super FX or SA-1 game cannot add it.
+- Q8.8 products are exact enough only while the factors stay within about -8 to +8. The
+  commands say where that matters.
+- The addresses in the table must be free in your game. Search for other uses first.
+
+## Examples
+
+| Example | Shows | Instructions used | Result |
+| --- | --- | --- | --- |
+| [examples/aim-demo](examples/aim-demo) | a small demo ROM with a command of its own | 315 of 2048 | ends on `ALL PASS` |
+| [examples/wolf3d](examples/wolf3d/README.md) | Wolfenstein 3-D: walls and sprites | 836 of 2048 | the chip adds about 5 pictures a second in the demos |
+| [examples/another-world](examples/another-world/README.md) | Another World: polygons | 429 of 2048 | the chip adds about 1.4 pictures a second on average |
+
+Speeds are from Mesen, and most of each game's total gain is rewritten SNES code, not the
+chip. The two games hold no ROM and no artwork. You build them from your own copy:
+
+```
+python examples/wolf3d/make_wolf3d.py "your rom.sfc"
+python examples/another-world/make_another_world.py "your rom.sfc"
+```
+
+[examples/to_dspx.py](examples/to_dspx.py) is how they moved from DSP-5 to DSP-X. Only the
+expected ID, the title, and the checksum changed.
+
+## Tests
+
+`python build.py` builds the frozen DSP-5 program and runs everything:
+
+- each ready-made command, alone and in random mixes under random numbers, against DSP-5,
+  word for word
+- the documented examples, and floating-point or integer models of the larger commands
+- the demo ROMs on a 65816 model: with the right program, a different one, and none
+- the kit's own checks: overlapping RAM, calls nested too deep, repeated numbers, and more
+
+The two games were also compared with their DSP-5 versions in Mesen. Wolfenstein drew 1611
+identical demo pictures on the same frames. Another World showed no difference in 1739
+checks from 18 starting points. More in [docs/dsp-x.md](docs/dsp-x.md#what-was-tested) and
+[docs/testing.md](docs/testing.md).
 
 ## Layout
 
 ```
-build.py                 assemble, test, and write build/
-dsp/dsp5.asm             the uPD77C25 program
-dsp/dspasm.py            assembler for that program
-dsp/upd7725.py           clean-room core used by the host tests
-snes/demo.asm            the 32 KB demo
-snes/snesasm.py          65816 assembler used by the demo
-snes/snes.py             65816 and PPU model used by the co-sim
-snes/font.py             64 glyphs, ASCII $20-$5F, generated at build time
-tests/test_host.py       command examples against the core
-tests/test_demo.py       65816 smoke test and the demo co-sim
-tests/mesen_demo.lua     Mesen 2.1.1 headless check
-docs/protocol.md         port, formats, and every command
-docs/using.md            calling DSP-5 from a hack or a homebrew
-docs/menu.md             the launch menu that appends DSP-5 for Mesen
-docs/testing.md          what was run and how to run it again
-docs/card.md             where the files go on a Super EverDrive X6
-docs/claude-x6-dsp5-access-prompt.md
-                         paste-ready note for a caller on this X6
-examples/wolf3d/         Wolfenstein 3-D hack that uses the wall and sprite commands
-examples/another-world/  Another World hack that uses the polygon command
-menu/menu.py             list library.txt and start Mesen
-menu/library.txt         title, ROM path, and which DSP image to use
+dspx/dspx.py             the kit
+dspx/modules/            the ready-made commands
+examples/                the demo and the two games
+dsp/dspasm.py            assembler for the chip
+dsp/upd7725.py           clean-room model of the chip, used by the tests
+dsp/dsp5.asm             the frozen DSP-5 program
+snes/                    the 65816 assembler, CPU model, and DSP-5 demo
+menu/                    starts ROMs in Mesen, with DSP-5 attached if asked
+tests/                   everything build.py runs
+docs/dsp-x.md            guide: projects and your own commands
+docs/protocol.md         every ready-made command in detail
+docs/using.md            calling the chip from a game
+docs/dsp5.md             the shared DSP-5 program
+docs/card.md             files on a Super EverDrive X6
+docs/testing.md          what was run and how to repeat it
 ```
 
-`build/` and `snes/font.bin` are generated. They are listed in
-`.gitignore`.
+`build/` and `snes/font.bin` are generated and not stored.
 
-## Build
-
-Python 3.12 is enough. There are no packages to install.
-
-```
-python build.py
-```
-
-That command runs the host suite, the co-sim, and the launch-menu test, then writes:
-
-| File | Size | Role |
-| --- | --- | --- |
-| `build/dsp5.bin` | 8192 | Program image. 2041 instructions are used; the rest is NOP padding. |
-| `build/dsp5-demo.sfc` | 32768 | LoROM the EverDrive menu can list. |
-| `build/dsp5-demo-mesen.sfc` | 40960 | The same ROM with `dsp5.bin` appended for Mesen. |
-
-The demo header is patched after assembly. The title is `DSP5 DEMO`
-(21 bytes, space padded), the map byte is `$20`, the chip byte is `$03`,
-the ROM-size byte is `$05` (32 KB), SRAM size is 0, and the country
-byte is `$01`. The checksum is the usual SNES sum: the four checksum
-bytes are zeroed, `S` is the sum of every byte, the stored checksum is
-`(S + $01FE) & $FFFF`, and the complement is that value XOR `$FFFF`.
-
-## Test
-
-`docs/testing.md` has the commands and the results from 2026-12-21.
-Short version: `python build.py` passes, and Mesen 2.1.1's test runner
-returns exit code 0 on `build/dsp5-demo-mesen.sfc`.
-
-Mesen's log names the coprocessor DSP1B. That is the slot selected by
-an unknown title. The appended 8192 bytes are the program it runs.
-IDENT returning `$00D5` is how the demo tells that image from the
-DSP-1B program.
-
-## On the Super EverDrive X6
-
-`docs/card.md` is the copy procedure. An unmodified Krikzz menu boots
-`Games\Homebrew\DSP5 Demo.sfc` and the screen says `NOT DSP5`, because
-that menu never opens `DSP5.BIN`. The owner's card now boots a private
-build of the same menu. A ROM whose 21-byte title starts with `DSP5`,
-and whose type byte already requests a DSP (`$03` with no save RAM,
-`$05` with save RAM), is given `SPED\DSP\DSP5.BIN`. The demo's title
-is `DSP5 DEMO` and its type is `$03`, so that card should show the
-signature `$00D5`. The console has not been watched on this build yet.
-`IDENT` is still the check. A failed check stops the command list.
-
-Leave these files alone:
-
-- `SPED\xdsp-core.rbf`
-- `SPED\DSP\DSP1.BIN`, `DSP1B.BIN`, `DSP2.BIN`, `DSP3.BIN`, `DSP4.BIN`
-
-Do not commit a menu binary to this tree. A running game cannot upload
-a new program through the data port. The X-series register map is not
-published.
-
-`python menu/menu.py` is the menu that can select DSP-5. It appends
-`build/dsp5.bin` and opens the result in Mesen. `docs/menu.md` has the
-library format. A line with DSP `none`, `1`, `1b`, `2`, `3`, or `4` is
-started unchanged.
-
-## Using it from a hack or a homebrew
-
-`docs/using.md` is the full guide. The shape of every caller is the
-same.
-
-1. Set the cartridge type byte to `$03` (or `$05` if the game already
-   has save RAM) so the DSP window is decoded. On the owner's X6, also
-   start the 21-byte title with `DSP5`. Leave the map byte alone unless
-   you are also choosing LoROM or HiROM.
-2. At boot, send `IDENT` (`$00`). DSP-5 returns `$00D5` then `$0100`.
-   A timeout, or any other pair, means this program is not loaded.
-   Keep the game's own math and do not send another word.
-3. Poll RQM before every byte. The demo gives up after 16384 polls.
-4. Send a batch. `ROTATE` and `PROJECT` take 1 to 16 points. Send one
-   point, read its two result words, then send the next. Read every
-   result word before the next opcode.
-
-LoROM data is `$xx8000` and status is `$xxC000` in banks `$30`–`$3F`
-and `$B0`–`$BF`. The demo uses `$308000` and `$30C000`. HiROM data is
-`$xx6000` and status is `$xx7000` in banks `$00`–`$1F` and `$80`–`$9F`.
-Use a bank the game does not already occupy. Q8.8 products stay exact
-while both factors are in about -8 to +8. A count above 16 is not
-clamped.
-
-An unmodified Krikzz menu prints `NOT DSP5` for the demo. The owner's
-menu should print the `$00D5` signature for a title that starts with
-`DSP5`. Test the DSP path in Mesen either way. Mesen 2.1.1 loads
-`build/dsp5.bin` when the file size masked with `$7FFF` equals
-`$2000`, which is a power-of-two ROM with this 8192-byte image
-appended. `docs/claude-x6-dsp5-access-prompt.md` is the note to hand
-to another coder.
-
-## Maintainer notes
-
-The assembler in `dsp/dspasm.py` accepts the syntax used by `dsp5.asm`:
-labels, `ld`, `mov`, `nop`, `ret`, `jmp`, `call`, the ALU forms, `.dw`,
-`.sine`, `.atan`, `.rept` with `.endr`, `.+N` as a jump target, and one
-instruction written as its parts with `|` between them. Serial destinations are not implemented in the
-Python core, and the firmware does not use them.
-
-The multiply timing follows the uPD7725 pipeline Mesen uses. `M` is the
-high half of `K*L` and is only an ALU source. Read it with `or m, a`
-after clearing `A`. `L` written on one instruction is visible in `M` on
-the next. `or trb, a` clears the other carry before a `shl1` chain,
-because `trb` is kept at zero.
-
-Call depth stays at three. Commands jump from `main` and may call
-divide, sine, or the word reader. Sine may call the table helpers.
-Divide and sine do not call the word reader.
+No Nintendo DSP firmware is in this repository, and no menu file. Please keep it that way:
+do not add `DSP1.BIN` to `DSP4.BIN`, their bytes, or their checksums. No license has been
+chosen yet.

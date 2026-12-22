@@ -1,4 +1,8 @@
-# DSP-5 protocol
+# Command reference
+
+These are the ready-made commands of [DSP-X](../README.md), exactly as the shared DSP-5
+program has them. In a DSP-X program only the numbers are yours, `IDENT` answers `$00D8`
+and your program's ID, and `CAPS` answers your highest number.
 
 DSP-5 is a program for the NEC uPD77C25. The SNES sees the same port it
 sees with DSP-1: one data register and one status register. Every value

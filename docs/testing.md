@@ -1,4 +1,7 @@
-# Testing DSP-5
+# Testing
+
+This page is about the shared DSP-5 program. The kit's tests are in
+[dsp-x.md](dsp-x.md#what-was-tested), and `python build.py` runs both.
 
 Two models and one emulator were used. The host suite talks to the
 uPD77C25 model directly. The co-sim runs the assembled demo ROM on a

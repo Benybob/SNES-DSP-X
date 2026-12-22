@@ -1,0 +1,8 @@
+# The demo: one ready-made command and one of its own.
+code = "DEMO"
+title = "KIT DEMO"
+source = ["aim.asm"]
+
+[commands]
+SINCOS = 0x01
+AIM = 0x02

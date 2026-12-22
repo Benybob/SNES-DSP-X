@@ -1,4 +1,7 @@
-# DSP-5 launch menu
+# Launch menu for Mesen
+
+A DSP-X game needs no help here: open the `(Mesen).sfc` file the kit writes, or list it
+with DSP `none`. This page is about attaching the shared DSP-5 program.
 
 An unmodified Krikzz menu loads one of five files from `SPED/DSP`
 before the game starts: `DSP1.BIN`, `DSP1B.BIN`, `DSP2.BIN`, `DSP3.BIN`,
