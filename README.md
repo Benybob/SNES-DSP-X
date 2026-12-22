@@ -185,7 +185,7 @@ An unknown command number answers one word, `$FFFF`, and reads no arguments.
 
 ## Inside the program
 
-Every DSP-X program has the same frame around your commands:
+Every DSP-X program has the same skeleton around your commands:
 
 ```
 reset:
@@ -279,7 +279,7 @@ SCALE = 0x10
    the same sine routine share one copy.
 3. **Checks the RAM.** It refuses a program in which one command would overwrite what
    another keeps, or in which two kept areas overlap.
-4. **Writes the frame**: `reset`, the main loop, and the jumps to your command numbers.
+4. **Writes the skeleton**: `reset`, the main loop, and the jumps to your command numbers.
 5. **Assembles** the result with [dsp/dspasm.py](dsp/dspasm.py). If it does not fit in 2048
    instructions, it says so.
 6. **Checks the calls.** The chip remembers 4 return addresses and gives no error past
@@ -348,7 +348,7 @@ anyway:
 
 `WALL` and `POLYGON` work this way. The chip hands over one column or row and starts on the
 next while the SNES draws. In the Wolfenstein example, asking for one angle at a time
-gained under 1 picture a second. Handing over whole walls gained about 5.
+gained under 1 frame per second (fps). Handing over whole walls gained about 5 fps.
 
 ## Limits
 
@@ -365,8 +365,8 @@ gained under 1 picture a second. Handing over whole walls gained about 5.
 | Example | Shows | Instructions used | Result |
 | --- | --- | --- | --- |
 | [examples/aim-demo](examples/aim-demo) | a small demo ROM with a command of its own | 315 of 2048 | ends on `ALL PASS` |
-| [examples/wolf3d](examples/wolf3d/README.md) | Wolfenstein 3-D: walls and sprites | 836 of 2048 | the chip adds about 5 pictures a second in the demos |
-| [examples/another-world](examples/another-world/README.md) | Another World: polygons | 429 of 2048 | the chip adds about 1.4 pictures a second on average |
+| [examples/wolf3d](examples/wolf3d/README.md) | Wolfenstein 3-D: walls and sprites | 836 of 2048 | the chip adds about 5 fps in the demos |
+| [examples/another-world](examples/another-world/README.md) | Another World: polygons | 429 of 2048 | the chip adds about 1.4 fps on average |
 
 Speeds are from Mesen, and most of each game's total gain is rewritten SNES code, not the
 chip. The two games hold no ROM and no artwork. You build them from your own copy:
@@ -390,7 +390,7 @@ expected ID, the title, and the checksum changed.
 - the kit's own checks: overlapping RAM, calls nested too deep, repeated numbers, and more
 
 The two games were also compared with their DSP-5 versions in Mesen. Wolfenstein drew 1611
-identical demo pictures on the same frames. Another World showed no difference in 1739
+identical demo frames at the same moments. Another World showed no difference in 1739
 checks from 18 starting points. More in [docs/dsp-x.md](docs/dsp-x.md#what-was-tested) and
 [docs/testing.md](docs/testing.md).
 

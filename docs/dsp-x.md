@@ -153,8 +153,8 @@ print(chip.command(0x10, [300, 0x0180], 1))     # SCALE: 300 * 1.5
   `python tests/test_dspx.py`.
 - The two games were built once more to look for their own programs, with no
   other change, and compared with the released ones in Mesen 2.1.1.
-  Wolfenstein: 1611 pictures of its demos, all identical in video memory and
-  shown on the same frame. Another World: 18 starting points, 1739 checks of the drawn
+  Wolfenstein: 1611 frames of its demos, all identical in video memory and
+  shown at the same moment. Another World: 18 starting points, 1739 checks of the drawn
   page and video memory, none different. Speeds are the same.
 - `python examples/aim-demo/make_demo.py` builds a ROM that ends on `ALL PASS`, or on
   `NOT DSPXDEMO` when its program is not there.

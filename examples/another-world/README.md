@@ -3,13 +3,13 @@
 A hack of the SNES release that draws its polygons with the chip. The whole game is
 flat polygons, so it is a good test of `SCREEN` (`$12`) and `POLYGON` (`$13`).
 
-Over 13 playable starting points the original averages 9.3 pictures a second. This
+Over 13 playable starting points the original averages 9.3 frames per second (fps). This
 build averages 12.8. Rewritten 65816 code gives about 2.1 of that gain, and **the chip
-about 1.4 on top**. The pictures are the same as the original's.
+about 1.4 fps on top**. The frames look the same as the original's.
 
 The game has its own chip program, [aw.toml](aw.toml), with only the three commands it
 uses: 429 of 2048 instructions. It was first made for the shared DSP-5 program, and that
-version can still be built. Both draw the same pictures at the same speed.
+version can still be built. Both draw the same frames at the same speed.
 
 ## What the chip does here
 
@@ -25,8 +25,8 @@ Shapes with more than 24 points and very large zooms stay on the CPU. So do rows
 has stored ready-made, boxes, and single dots: the chip would not save time there.
 
 If `IDENT` fails, `CAPS` is too low, or the chip stops answering, the game sends nothing
-more and the 65816 draws the same pictures. A chip that stops in the middle of a level
-costs one pause of about 5 frames.
+more and the 65816 draws the same frames. A chip that stops in the middle of a level
+costs one pause of about 5 screen refreshes.
 
 ## What the 65816 code does
 
@@ -37,15 +37,15 @@ costs one pause of about 5 frames.
 
 ## Game speed
 
-The game moves one step per picture, and its script says how many frames each picture
-should last. The original is usually too slow to keep up with it. This build is closer, so
+The game moves one step per drawn frame, and its script says how many screen refreshes
+(60 per second) each frame should last. The original is usually too slow to keep up with it. This build is closer, so
 play is faster than on an original cartridge, but it waits rather than run past the script.
-Where the original ran ahead of the script, the picture is held for about as long as
+Where the original ran ahead of the script, the frame is held for about as long as
 the original took. Two such scenes still come out 10 to 14% quicker overall.
 
 ## Measured
 
-Mesen 2.1.1, the same 500 pictures and inputs in each column, loading left out. Pictures a
+Mesen 2.1.1, the same 500 frames and inputs in each column, loading left out. Frames per
 second. The level is the game's part and position number.
 
 | | Original | CPU only | This program | Script asks for |
@@ -68,7 +68,7 @@ second. The level is the game's part and position number.
 The gain is small where large areas are filled or copied, as in 5-50: that is work the chip
 cannot do. Where the script has many small shapes, part of the time goes on the script.
 
-Every 5th picture of 18 runs was compared with the original, in work RAM and in video memory.
+Every 5th frame of 18 runs was compared with the original, in work RAM and in video memory.
 The only real difference was one row of garbage that the original's own page fill sometimes
 leaves behind.
 
