@@ -39,7 +39,7 @@ divide is faster at `$4204`. Send a list, or do the math yourself.
 A call per wall column loses to a short integer walk. `WALL` is one call
 for a whole run of columns: the chip works out each column while the SNES
 draws the one before it, so the CPU hardly waits. It still does not draw.
-For sprites and billboards use `SPRITE`, or translate on the CPU and then
+For sprites and billboards use `BILLBOARD`, or translate on the CPU and then
 `ROTATE` or `PROJECT` up to 16 points.
 `MODE7` is for a flat floor or ceiling driven by the PPU, a band of
 scanlines at a time. It is not a substitute for a column renderer.
@@ -128,7 +128,9 @@ A later timeout also means stop sending and finish the frame on the
 CPU.
 
 After a good `IDENT`, send `CAPS` (`$0C`) once if you want `SET_VIEW`,
-`ANGLES`, `WALL`, or `SPRITE`. `$0010` or more means they are there.
+`ANGLES`, `WALL`, or `SPRITE`. `$0010` or more means they are there,
+`$0011` or more means `BILLBOARD` is too, and `$0013` or more means `SCREEN`
+and `POLYGON` are.
 `$FFFF` means the first release: use `$00` to `$0B` only.
 
 ## Calling a command
@@ -165,9 +167,17 @@ Angles are `0` through `65535` for one full turn. `0` is +X.
 `$0100 * $7FFF` rounds back to `$0100`.
 
 `SET_VIEW` goes first in each picture that uses `ANGLES`, `WALL`, or
-`SPRITE`. Read every column `WALL` was asked for. `SPRITE` returns one word
-when nothing is in view and four when something is, so look at the first
-word before you read on.
+`SPRITE`, or `BILLBOARD`. Read every column `WALL` was asked for. `SPRITE` and
+`BILLBOARD` return one word when nothing is in view. When something is, three
+more follow for `SPRITE` and six for `BILLBOARD`, so look at the first word
+before you read on.
+
+`POLYGON` returns `$FFFF` when nothing is in view. Otherwise read rows until the
+end mark `$00FE`.
+
+`BILLBOARD` is the one for a new game. Its columns come clipped, with the
+texture position for the first one, so the CPU only adds `step`. `SPRITE` keeps
+the rounding of the Wolfenstein example.
 
 The driver may use 16-bit loads and stores, with one RQM poll before each
 word. That is faster than byte by byte, and Mesen runs it. It has not been

@@ -13,7 +13,9 @@
 ;   19..1E camera x, y, z, angle, scale, pitch
 ;   20..3F scratch of the numbered commands $03 to $0A
 ;   40..47 view x, y, angle, focal length, centre column, wall height scale
-;   48..7F scratch of ANGLES and WALL
+;   48..7F scratch of ANGLES, WALL, SPRITE, and BILLBOARD
+;   80..85 screen of POLYGON: x scale, x offset, width, y scale, y offset, height
+;   90..FF the shape POLYGON is drawing; it also uses 20..3F as scratch
 
 .prog
 
@@ -49,7 +51,7 @@ m_10:
     shr1 a
     jca m_110
     shr1 a
-    jnza cmd_unknown
+    jnza m_10hi
     jca cmd_dot             ; 0A
     jmp cmd_camera          ; 02
 m_110:
@@ -63,9 +65,24 @@ m_1:
     shr1 a
     jca m_101
     shr1 a
-    jnza cmd_unknown
+    jnza m_1hi
     jca cmd_mode7           ; 09
     jmp cmd_matrix          ; 01
+m_1hi:
+    jca cmd_unknown
+    dec a
+    jza cmd_board           ; 11
+    jmp cmd_unknown
+m_10hi:
+    jca cmd_unknown
+    dec a
+    jza cmd_screen          ; 12
+    jmp cmd_unknown
+m_11hi:
+    jca cmd_unknown
+    dec a
+    jza cmd_poly            ; 13
+    jmp cmd_unknown
 m_101:
     shr1 a
     jnza cmd_unknown
@@ -75,7 +92,7 @@ m_11:
     shr1 a
     jca m_111
     shr1 a
-    jnza cmd_unknown
+    jnza m_11hi
     jca cmd_reset           ; 0B
     jmp cmd_sincos          ; 03
 m_111:
@@ -153,7 +170,7 @@ cmd_ident:
     jmp reply
 
 cmd_caps:
-    ld 0x0010, a            ; the highest opcode this program knows
+    ld 0x0013, a            ; the highest opcode this program knows
     jmp reply
 
 cmd_matrix:
@@ -1418,6 +1435,449 @@ ss_near:
 ss_ret:
     ret
 
+; ---- an upright picture of any size at a map point --------------------------
+; In: x, y, width, height, base (its foot above the eye), texels across.
+; Out: depth (0 = not in view, and nothing follows), first and last column in
+; the view, texture position at the first, texels per column, top and foot in
+; rows above the horizon.
+;
+; D is the depth, R the distance to the right, W half the width, all Q8.24. D,
+; R - W, R + W, and W are shifted left n places, as far as the largest allows,
+; and the high words are used: d, l, r, w. The shift cancels in every quotient.
+;     edge = centre + focal * l / d        X = (first - centre) * d / focal
+;     position = texels * (X - l) / 2w     step = texels * d / (focal * 2w)
+;     rows = z * height * 2^n / d
+; $48 arguments, $54 D, $56 R, $58 d l r w, $5E first, $5F last, $60 W,
+; $62 R - W, $64 R + W, $66 2^(n-1), $67 2^n, $68 last - first, $69 n - 1,
+; $6A position, $6B step
+
+cmd_board:
+    ld 0x0048, dp
+    .rept 6
+    call read_dp
+    .endr
+    ld 0x0048, dp
+    mov ram, a
+    ld 0x0040, dp
+    sub ram, a
+    mov a, k                ; x - vx
+    ld 0x0006, dp
+    mov ram, l
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    ld 0x0054, dp
+    mov a, ram | dpinc
+    mov b, ram
+    ld 0x0005, dp
+    mov ram, l
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    ld 0x0056, dp
+    mov a, ram | dpinc
+    mov b, ram
+    ld 0x0041, dp
+    mov ram, a
+    ld 0x0049, dp
+    sub ram, a
+    mov a, k                ; vy - y
+    ld 0x0055, dp
+    mov ram, b | dpdec
+    mov ram, a
+    add n, b
+    adc m, a
+    mov a, ram | dpinc
+    mov b, ram
+    ld 0x0010, tr           ; closer than a 16th of a tile, or behind
+    sub tr, a
+    jsa0 bb_no
+    ld 0x0006, dp
+    mov ram, l
+    ld 0x0057, dp
+    mov ram, b | dpdec
+    mov ram, a
+    sub n, b
+    sbb m, a
+    mov a, ram | dpinc
+    mov b, ram
+    ld 0x004A, dp           ; W
+    mov ram, a
+    ld 0x0000, b
+    shr1 a
+    jnca bb_even
+    ld 0x8000, b
+bb_even:
+    ld 0x0060, dp
+    mov a, ram | dpinc
+    mov b, ram
+    mov a, trb
+    mov b, tr
+    ld 0x0057, dp
+    mov ram, b | dpdec
+    mov ram, a
+    sub tr, b
+    sbb trb, a
+    ld 0x0062, dp
+    mov a, ram | dpinc
+    mov b, ram
+    ld 0x0057, dp
+    mov ram, b | dpdec
+    mov ram, a
+    add tr, b
+    adc trb, a
+    ld 0x0064, dp
+    mov a, ram | dpinc
+    mov b, ram
+    or a, a                 ; the bits in use, all three together
+    jnsa0 bb_m1
+    not a
+bb_m1:
+    mov a, tr
+    ld 0x0062, dp
+    mov ram, a
+    or a, a
+    jnsa0 bb_m2
+    not a
+bb_m2:
+    or tr, a
+    ld 0x0054, dp
+    or ram, a
+    ld 0x4000, tr           ; 64 tiles is too far
+    sub tr, a
+    jnsa0 bb_no
+    add tr, a
+    ld 0x2000, tr
+    ld 0x0001, b
+    or b, b
+    ld 0x0060, dp
+bb_shift:
+    sub tr, a
+    jnsa0 bb_shifted
+    add tr, a
+    shl1 a | dpinc
+    shl1 b
+    jmp bb_shift
+bb_shifted:
+    mov dp, tr
+    ld 0x0069, dp
+    mov tr, ram
+    ld 0x0066, dp
+    mov b, ram | dpinc
+    or a, a
+    shl1 b
+    mov b, ram
+    ld 0x0054, dp
+    call bb_norm
+    ld 0x0058, dp
+    mov a, ram
+    ld 0x0062, dp
+    call bb_norm
+    ld 0x0059, dp
+    mov a, ram
+    ld 0x0064, dp
+    call bb_norm
+    ld 0x005A, dp
+    mov a, ram
+    ld 0x0060, dp
+    call bb_norm
+    ld 0x005B, dp
+    mov a, ram
+
+    ld 0x0059, dp
+    mov ram, a
+    call bb_edge
+    ld 0x005E, dp
+    mov a, ram
+    ld 0x005A, dp
+    mov ram, a
+    call bb_edge
+    ld 0x0001, dp
+    mov ram, tr
+    sub tr, a
+    jnca bb_wide            ; past the last column
+    add tr, a
+    mov a, tr
+bb_wide:
+    mov tr, a
+    dec a
+    ld 0x005F, dp
+    mov a, ram | dpdec
+    sub ram, a
+    jsa0 bb_no
+    ld 0x0068, dp
+    mov a, ram
+    ld 0x0054, dp
+    mov ram, drq            ; the depth can be read while the rest is worked out
+
+    ld 0x005E, dp           ; X
+    mov ram, a
+    xchg a
+    ld 0x0044, dp
+    sub ram, a
+    mov a, trb
+    call abs_a
+    mov a, k
+    ld 0x0058, dp
+    mov ram, l
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    ld 0x0043, dp
+    mov ram, tr
+    call div
+    shr1 a
+    ld 0x7FFF, tr
+    and tr, a
+    mov a, tr
+    mov trb, a
+    or a, a
+    mov tr, a
+    jnsa0 bb_x
+    ld 0x0000, a
+    sub tr, a
+bb_x:
+    ld 0x8000, tr           ; X - l runs from 0 to 65534: compare without signs
+    add tr, a
+    mov a, trb
+    ld 0x0059, dp
+    mov ram, a
+    add tr, a
+    mov a, tr
+    mov trb, a
+    sub tr, a
+    jnca bb_a
+    ld 0x0000, a
+bb_a:
+    mov a, trb
+    ld 0x005B, dp
+    mov ram, a
+    ld 0x4000, tr
+    sub tr, a
+    jnca bb_big
+    mov ram, a              ; small: take 2w as it is
+    shl1 a
+    mov a, tr
+    mov trb, a
+    jmp bb_pos
+bb_big:
+    mov ram, tr             ; large: halve both
+    mov trb, a
+    shr1 a
+    ld 0x7FFF, b
+    mov b, l
+    and l, a
+bb_pos:
+    mov a, l
+    ld 0x004D, dp
+    mov ram, a
+    xchg a
+    ld 0x7FFF, trb
+    shr1 a
+    and trb, a
+    mov a, k                ; texels * 128
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    call div
+    ld 0x006A, dp
+    mov a, ram
+
+    ld 0x0058, dp           ; step
+    mov ram, k
+    ld 0x0800, l
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    ld 0x0043, dp
+    mov ram, tr
+    call div
+    mov a, l
+    ld 0x004D, dp
+    mov ram, a
+    ld 0x0000, b
+    or b, b
+    shl1 a
+    shl1 a
+    mov a, k
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    ld 0x005B, dp
+    mov ram, tr
+    call div
+    ld 0x006B, dp
+    mov a, ram
+
+    ld 0x7FFF, tr           ; step * (last - first), so that the last one stays inside
+    shr1 a
+    and tr, a
+    mov a, k
+    ld 0x0068, dp
+    mov ram, l
+    mov ram, tr
+    ld 0x006B, dp
+    mov ram, a
+    shr1 a
+    ld 0x0000, a
+    ld 0x0000, b
+    jnca bb_low
+    mov tr, b
+bb_low:
+    add n, b
+    adc m, a
+    mov b, trb
+    ld 0x004D, dp
+    jnza bb_tight
+    mov ram, a
+    xchg a
+    dec a                   ; the last position there is
+    sub trb, a
+    jca bb_tight
+    mov a, tr
+    ld 0x006A, dp
+    sub ram, a
+    jnca bb_out
+    mov tr, ram
+    jmp bb_out
+bb_tight:
+    mov ram, b
+    xchg b
+    dec b
+    ld 0x0000, a
+    ld 0x0068, dp
+    mov ram, tr
+    call div
+    ld 0x006B, dp
+    mov a, ram | dpdec
+    ld 0x0000, a
+    mov a, ram
+bb_out:
+    ld 0x005E, dp
+    jrqm .+0
+    mov ram, drq | dpinc
+    jrqm .+0
+    mov ram, drq
+    ld 0x006A, dp
+    jrqm .+0
+    mov ram, drq | dpinc
+    jrqm .+0
+    mov ram, drq
+    ld 0x004B, dp
+    mov ram, a | dpinc
+    add ram, a
+    call bb_row
+    jrqm .+0
+    mov a, drq
+    ld 0x004C, dp
+    mov ram, a
+    call bb_row
+    jrqm .+0
+    jmp reply
+bb_no:
+    ld 0x0000, a
+    jmp reply
+
+; The 32-bit word at DP shifted left n places, high word in A.
+bb_norm:
+    mov ram, k | dpinc
+    mov ram, a
+    ld 0x7FFF, tr
+    shr1 a
+    and tr, a
+    ld 0x0066, dp
+    mov ram, l | dpinc
+    ld 0x0000, b
+    or n, b
+    mov a, k
+    mov ram, l
+    mov b, a
+    or m, a | ret
+
+; The first column at or right of the distance A (l or r), 0 at least.
+bb_edge:
+    mov a, trb
+    call abs_a
+    mov a, k
+    ld 0x0043, dp
+    mov ram, l
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    ld 0x0058, dp
+    mov ram, tr
+    call div
+    ld 0x7FFF, tr
+    shr1 a
+    and tr, a
+    mov a, tr
+    mov trb, a
+    or a, a
+    ld 0x0044, dp
+    mov ram, a
+    jsa0 be_left
+    add tr, a
+    jmp be_col
+be_left:
+    sub tr, a
+    jca be_zero
+be_col:
+    or a, a
+    jza be_zero
+    dec a
+    xchg a
+    ld 0x00FF, tr
+    and tr, a
+    inc a | ret
+be_zero:
+    ld 0x0000, a
+    ret
+
+; Rows above the horizon for a height A over the eye, 0x7FFF at most either way.
+bb_row:
+    mov a, trb
+    call abs_a
+    mov a, k
+    ld 0x0045, dp
+    mov ram, l
+    ld 0x0069, dp
+    mov ram, dp
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+br_loop:
+    jdpl0 br_div
+    shl1 b
+    shl1 a | dpdec
+    jsa0 br_far
+    jmp br_loop
+br_div:
+    ld 0x0058, dp
+    mov ram, tr
+    call div
+    or a, a
+    jnsa0 br_sign
+br_far:
+    ld 0x7FFF, a
+br_sign:
+    mov a, tr
+    mov trb, a
+    or a, a
+    mov tr, a
+    jnsa0 br_ret
+    ld 0x0000, a
+    sub tr, a
+br_ret:
+    ret
+
 ; Negate the 32-bit word at DP, high half first.
 neg32:
     mov ram, k | dpinc
@@ -1427,6 +1887,362 @@ neg32:
     mov b, ram | dpdec
     sbb ram, a
     mov a, ram | ret
+
+; ---- polygons ------------------------------------------------------------
+
+; x scale, x offset, width, y scale, y offset, height. Scales are Q2.14.
+cmd_screen:
+    ld 0x0080, dp
+    .rept 6
+    call read_dp
+    .endr
+    ld 0x0012, a
+    jmp reply
+
+; x, y, zoom, then the shape as bytes, two to a word: box width, box height, n,
+; first left and right x, then n times y, left x, right x.
+; Answers the first row, then right << 8 | left for each row down, 0x00FF for a
+; row with nothing in it, and 0x00FE after the last. 0xFFFF alone: not in view.
+; Each row is worked out while the host draws the one before.
+;
+; An edge is six words: count - H, remainder, H, whole step + 1, whole step, x.
+; Left edge at 20, right edge at 30, where each is going at 26 and 36.
+; 28 y, 29 next y, 2A last row, 2B lines left, 2C points left, 2D byte pointer,
+; 2E left, 2F top, 38 zoom.
+cmd_poly:
+    ld 0x002E, dp
+    call read_dp
+    call read_dp
+    call read_word
+    xor b, b
+    .rept 5
+    shl1 a
+    .endr
+    ld 0x0038, dp
+    mov a, ram
+    ld 0x0090, dp
+    call read_dp
+    call read_dp
+    ld 0x0091, dp
+    ld 0x00FF, a
+    and ram, a
+    ld 0x002C, dp
+    mov a, ram
+    mov a, tr
+    add tr, a
+    add tr, a
+    inc a
+    inc a
+    shr1 a
+    ld 0x0092, b
+po_read:
+    inc b | mov b, dp
+    mov drq, none
+    jrqm .+0
+    dec a | mov dr, ram
+    jnza po_read
+
+    ld 0x0120, a
+    ld 0x002D, dp
+    mov a, ram
+    call po_byte
+    ld 0x002E, dp
+    call po_box
+    jsa0 cmd_unknown
+    mov ram, a
+    ld 0x0082, dp
+    sub ram, a
+    jnsa0 cmd_unknown
+    call po_byte
+    ld 0x002F, dp
+    call po_box
+    jsa0 cmd_unknown
+    mov ram, a
+    ld 0x0028, dp
+    mov a, ram
+    ld 0x0085, dp
+    sub ram, a
+    jnsa0 cmd_unknown
+    call po_byte            ; n again
+    call po_x
+    ld 0x0025, dp
+    mov a, ram
+    call po_x
+    ld 0x0035, dp
+    mov a, ram
+    ld 0xFFFF, tr
+    ld 0x002A, dp
+    mov tr, ram
+    ld 0x002F, dp
+    mov ram, a
+    or a, a
+    jnsa0 po_first
+    ld 0x0000, a
+po_first:
+    ld 0x0083, dp
+    call po_map
+    mov a, drq
+
+po_seg:
+    call po_byte
+    ld 0x002F, dp
+    add ram, a
+    ld 0x002C, dp
+    mov ram, b
+    dec b
+    mov b, ram
+    jnzb po_s1
+    dec a                   ; the last line is left out
+po_s1:
+    mov a, tr
+    ld 0x0028, dp
+    sub ram, a
+    jnsa0 po_s2
+    mov ram, tr
+    ld 0x0000, a
+po_s2:
+    ld 0x0029, dp
+    mov tr, ram
+    ld 0x0022, dp
+    mov a, ram
+    ld 0x0032, dp
+    mov a, ram
+    ld 0x002B, dp
+    mov a, ram
+    call po_x
+    ld 0x0026, dp
+    mov a, ram
+    call po_x
+    ld 0x0036, dp
+    mov a, ram
+    ld 0x0029, dp
+    ld 0x0000, a
+    or ram, a
+    jsa0 po_segend
+    ld 0x0022, dp
+    mov ram, a
+    dec a
+    jza po_line
+    jsa0 po_line
+    ld 0x0025, dp
+    call po_edge
+    ld 0x0035, dp
+    call po_edge
+po_line:
+    ld 0x0028, dp
+    ld 0x0000, a
+    or ram, a
+    jsa0 po_step            ; above the screen
+    ld 0x0083, dp
+    call po_map
+    ld 0x002A, dp
+    mov a, tr
+    sub ram, a
+    jza po_step             ; this row is done already
+    mov tr, ram
+    ld 0x0025, dp
+    mov ram, a
+    mov a, tr
+    ld 0x0035, dp
+    sub ram, a | mov ram, b
+    jsa0 po_l1
+    mov b, trb              ; TRB the left end, B the right one
+    mov tr, b
+    jmp po_l2
+po_l1:
+    mov tr, trb
+po_l2:
+    mov b, a
+    or a, a
+    jsa0 po_empty
+    ld 0x0082, dp
+    sub ram, a
+    jsa0 po_l3
+    mov ram, b
+    dec b
+po_l3:
+    mov trb, a
+    sub ram, a
+    jnsa0 po_empty
+    mov trb, a
+    or a, a
+    jnsa0 po_l4
+    ld 0x0000, a
+po_l4:
+    ld 0x0080, dp
+    call po_map
+    mov a, trb
+    mov b, a
+    call po_map
+    xchg a
+    or trb, a
+po_out:
+    jrqm .+0
+    mov a, drq
+po_step:
+    ld 0x0028, dp
+    mov ram, a
+    inc a
+    mov a, ram
+    ld 0x0085, dp
+    sub ram, a
+    jza po_done
+    ld 0x002B, dp
+    mov ram, a
+    dec a
+    mov a, ram
+    jza po_segend
+    jsa0 po_segend
+    ld 0x0020, dp
+    call po_next
+    ld 0x0030, dp
+    call po_next
+    jmp po_line
+po_empty:
+    ld 0x00FF, a
+    jmp po_out
+
+po_segend:
+    ld 0x0026, dp
+    mov ram, tr | dpdec
+    mov tr, ram
+    ld 0x0036, dp
+    mov ram, tr | dpdec
+    mov tr, ram
+    ld 0x0029, dp
+    mov ram, tr | dpdec
+    mov tr, ram
+    ld 0x002C, dp
+    ld 0x0000, a
+    or ram, a
+    jnza po_seg
+po_done:
+    ld 0x00FE, a
+    jrqm .+0
+    jmp reply
+
+; The next byte of the shape times the zoom, in A.
+po_byte:
+    ld 0x002D, dp
+    mov ram, a
+    mov a, tr
+    inc a
+    mov a, ram
+    mov tr, a
+    shr1 a
+    mov a, dp
+    mov ram, a
+    jnca po_b1
+    xchg a
+po_b1:
+    ld 0x00FF, tr
+    and tr, a
+    xor b, b
+    .rept 4
+    shl1 a
+    .endr
+    mov a, k
+    ld 0x0038, dp
+    mov ram, l
+    ld 0x03FF, tr
+    mov tr, a
+    and m, a | ret
+
+; The box edge for a size A and the centre at DP. The flags are for the far edge.
+po_box:
+    mov a, tr
+    shr1 a
+    mov a, b
+    mov ram, a
+    sub b, a
+    mov a, ram
+    add tr, a | ret
+
+; The same as an x on the source screen.
+po_x:
+    call po_byte
+    ld 0x002E, dp
+    add ram, a | ret
+
+; A times the Q2.14 scale at DP plus the offset after it, both ways on the screen.
+po_map:
+    or b, b
+    shl1 a
+    mov a, k
+    mov ram, l | dpinc
+    ld 0x0000, a
+    or m, a
+    add ram, a | dpdec | ret
+
+; Step the edge at DP by one line: x = start + floor(line * dx / H).
+po_next:
+    mov ram, a | dpinc
+    add ram, a | dpinc
+    jnca po_n1
+    sub ram, a | dpinc
+    mov ram, b | dpinc
+    mov none, none | dpinc
+    jmp po_n2
+po_n1:
+    mov none, none | dpinc
+    mov none, none | dpinc
+    mov ram, b | dpinc
+po_n2:
+    add ram, b
+    mov b, ram | dpclr
+    mov a, ram | ret
+
+; Set up the edge whose x is at DP, H lines long.
+po_edge:
+    mov ram, b | dpinc
+    mov ram, a | dpclr
+    sub b, a | dpinc
+    ld 0x0001, b
+    jnsa0 pe_1
+    not a
+    inc a
+    ld 0xFFFF, b
+pe_1:
+    mov b, trb | dpinc
+    mov a, tr
+    sub ram, a
+    jca pe_small
+    mov tr, b
+    mov tr, l
+    mov ram, tr
+    ld 0x0000, a
+    call div
+    mov a, k
+    mov l, tr
+    mov ram, l
+    ld 0x0000, a
+    or n, a
+    shr1 a
+    mov a, b
+    mov tr, a
+    sub b, a
+    jmp pe_2
+pe_small:
+    ld 0x0000, k
+    mov tr, a
+pe_2:
+    mov a, tr | dpdec
+    mov tr, ram | dpinc
+    mov ram, b | dpinc
+    mov trb, a
+    or a, a
+    mov k, a
+    jnsa0 pe_3
+    not a
+    inc a
+pe_3:
+    mov a, tr
+    add trb, a
+    mov a, ram | dpinc
+    mov tr, ram | dpclr
+    not b
+    inc b
+    mov b, ram | ret
 
 .data
 sine:

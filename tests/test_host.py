@@ -147,6 +147,10 @@ FOCAL, CENTRE, HEIGHT = 22682, 14451, 22936  # Q8.8: 88.6 columns, column 56.45,
 COLUMNS, SETBACK = 112, 64
 
 
+BOARD_AHEAD = [0x01FF, 0x0023, 0x004E, 0x0104, 0x0171, 0x1666, 0xE99A]
+BOARD_CUT = [0x01FF, 0x0000, 0x0017, 0x1E74, 0x0171, 0x1666, 0xE99A]
+
+
 def ref_sprite(dx: int, dy: int, sine: int, cosine: int, width: int) -> list[int]:
     """SPRITE from docs/protocol.md. Steps drop their fraction, towards zero."""
 
@@ -177,9 +181,99 @@ def ref_sprite(dx: int, dy: int, sine: int, cosine: int, width: int) -> list[int
     return [half, first & 0xFFFF, last & 0xFFFF, (width << 8) // wide]
 
 
+def ref_polygon(screen, x, y, zoom, shape):
+    """POLYGON's exact arithmetic: first row and one word per row, or None when out of view."""
+    x_scale, x_offset, width, y_scale, y_offset, height = screen
+
+    def size(value):
+        return ((value * zoom) & 0xFFFF) >> 6
+
+    def column(value):
+        return x_offset + (value * x_scale >> 14)
+
+    def row(value):
+        return y_offset + (value * y_scale >> 14)
+
+    wide, tall, count = size(shape[0]), size(shape[1]), shape[2]
+    left, top = x - (wide >> 1), y - (tall >> 1)
+    if left >= width or left + wide < 0 or top >= height or top + tall < 0:
+        return None
+    a, b, line = left + size(shape[3]), left + size(shape[4]), top
+    last, rows = None, []
+    for i in range(count):
+        dy, da, db = shape[5 + 3 * i:8 + 3 * i]
+        end = max(top + size(dy) - (i == count - 1), line)
+        a2, b2, high = left + size(da), left + size(db), end - line
+        for step in range(max(high, 1)):
+            at = line + step
+            if at >= height:
+                return row(max(top, 0)), rows
+            if at < 0 or row(at) == last:
+                continue
+            last = row(at)
+            edges = [
+                p + (1 if q >= p else -1) * (step * abs(q - p) // high) if high else p
+                for p, q in ((a, a2), (b, b2))
+            ]
+            low, far = min(edges), max(edges)
+            if far < 0 or low >= width:
+                rows.append(0x00FF)
+            else:
+                rows.append(column(min(far, width - 1)) << 8 | column(max(low, 0)))
+        line, a, b = end, a2, b2
+    return row(max(top, 0)), rows
+
+
+def polygon(host, x, y, zoom, shape):
+    data = list(shape) + [0] * (len(shape) % 2)
+    words = [x & 0xFFFF, y & 0xFFFF, zoom] + [data[i] | data[i + 1] << 8 for i in range(0, len(data), 2)]
+    host.write_word(0x0013)
+    for word in words:
+        host.write_word(word)
+    first = host.read_word()
+    if first == 0xFFFF:
+        return None
+    rows = []
+    while (word := host.read_word()) != 0x00FE:
+        rows.append(word)
+        assert len(rows) <= 256, "POLYGON never ends"
+    return first, rows
+
+
+def polygon_tests(host, ordered) -> None:
+    """SCREEN and POLYGON."""
+    check(host, ordered, "SCREEN", 0x0012, [0x4000, 0, 256, 0x4000, 0, 224], [0x0012])
+    check(
+        host, ordered, "POLYGON triangle", 0x0013, [0x0064, 0x0032, 0x0040, 0x0408, 0x0401, 0x0404, 0x0800],
+        [0x0030, 0x6464, 0x6563, 0x6662, 0x00FE],
+    )
+    check(host, ordered, "POLYGON off view", 0x0013, [400, 50, 64, *[1032, 1025, 1028, 2048]], [0xFFFF])
+    rng = random.Random(19)
+    screens = [
+        (0x4000, 0, 256, 0x4000, 0, 224), (11456, 16, 320, 13108, 0, 200),
+        (0x2000, 0, 512, 0x2000, 0, 448), (0x4000, 32, 192, 0x4000, 16, 160),
+    ]
+    seen = 0
+    for index in range(300):
+        screen = screens[index * len(screens) // 300]
+        if index * len(screens) % 300 < len(screens):
+            assert host.command(0x0012, list(screen), 1) == [0x0012]
+        zoom = rng.choice((64, 64, rng.randint(1, 512)))
+        wide, tall, count = rng.randint(0, 255), rng.randint(0, 255), rng.randint(1, 12)
+        shape = [wide, tall, count, rng.randint(0, wide), rng.randint(0, wide)]
+        for down in sorted(rng.randint(0, tall) for _ in range(count)):
+            shape += [down, rng.randint(0, wide), rng.randint(0, wide)]
+        x, y = rng.randint(-40, screen[2] + 40), rng.randint(-40, screen[5] + 40)
+        want, got = ref_polygon(screen, x, y, zoom, shape), polygon(host, x, y, zoom, shape)
+        assert got == want, f"POLYGON {screen} {x} {y} {zoom} {shape}: got {got} expected {want}"
+        seen += got is not None
+    check(host, ordered, "IDENT after POLYGON", 0x0000, [], [0x00D5, 0x0100])
+    print(f"  ok  POLYGON random, {seen} in view, word for word")
+
+
 def view_tests(host, ordered) -> None:
-    """SET_VIEW, ANGLES, WALL, and SPRITE."""
-    check(host, ordered, "CAPS", 0x000C, [], [0x0010])
+    """SET_VIEW, ANGLES, WALL, SPRITE, and BILLBOARD."""
+    check(host, ordered, "CAPS", 0x000C, [], [0x0013])
     view = [0x0800, 0x0800, 0, FOCAL, CENTRE, HEIGHT, SETBACK, COLUMNS, 0, 0x7FFF]
     check(host, ordered, "SET_VIEW", 0x000D, view, [0x000D])
     check(host, ordered, "ANGLES ahead and left", 0x000E, [0x0A00, 0x0800, 0x0800, 0x0600], [0x0000, 0x4000])
@@ -191,6 +285,21 @@ def view_tests(host, ordered) -> None:
     check(host, ordered, "SPRITE ahead", 0x0010, [0x0A00, 0x0800, 32], [0x19A7, 0x002C, 0x0044, 0x0147])
     check(host, ordered, "SPRITE behind", 0x0010, [0x0600, 0x0800, 32], [0])
     check(host, ordered, "IDENT after SPRITE", 0x0000, [], [0x00D5, 0x0100])
+
+    # Two tiles ahead: a tile square on the floor, 64 texels across, eye half a tile up.
+    check(
+        host, ordered, "BILLBOARD ahead", 0x0011, [0x0A00, 0x0800, 0x0100, 0x0100, 0xFF80, 64],
+        BOARD_AHEAD,
+    )
+    # The same one further left, cut off by the edge of the view.
+    check(
+        host, ordered, "BILLBOARD cut off", 0x0011, [0x0A00, 0x06C0, 0x0100, 0x0100, 0xFF80, 64],
+        BOARD_CUT,
+    )
+    check(host, ordered, "BILLBOARD behind", 0x0011, [0x0600, 0x0800, 0x0100, 0x0100, 0xFF80, 64], [0])
+    check(host, ordered, "BILLBOARD off view", 0x0011, [0x0A00, 0x0400, 0x0100, 0x0100, 0xFF80, 64], [0])
+    check(host, ordered, "BILLBOARD no width", 0x0011, [0x0A00, 0x0800, 0, 0x0100, 0xFF80, 64], [0])
+    check(host, ordered, "IDENT after BILLBOARD", 0x0000, [], [0x00D5, 0x0100])
 
     rng = random.Random(16)
     turn = 2 * math.pi / 65536
@@ -254,6 +363,66 @@ def view_tests(host, ordered) -> None:
     print(f"  ok  WALL random, within {texture_error:.3f} tile and {height_error:.3f} row")
     print(f"  ok  SPRITE random, {seen} in view, all exact")
     check(host, ordered, "IDENT after the view tests", 0x0000, [], [0x00D5, 0x0100])
+
+
+def billboard_tests(host, ordered) -> None:
+    """BILLBOARD against the same thing in floating point, for many shapes of view."""
+    rng = random.Random(17)
+    turn = 2 * math.pi / 65536
+    seen = 0
+    edge_error = texel_error = row_error = 0.0
+    for _ in range(250):
+        columns = rng.choice((64, 112, 128, 160, 200, 224))
+        px, py = rng.randint(0x0100, 0x3F00), rng.randint(0x0100, 0x3F00)
+        facing = rng.randrange(65536)
+        focal = min(0x7FFF, int(256 * columns * rng.uniform(0.6, 1.4)))
+        centre = min(0x7FFF, int(256 * (columns / 2 + rng.uniform(-6, 6))))
+        height = min(0x7FFF, int(focal * rng.uniform(0.6, 1.3)))
+        view = [px, py, facing, focal, centre, height, 0, columns, 0, 0x7FFF]
+        assert host.command(0x000D, view, 1) == [0x000D]
+        sine, cosine = math.sin(facing * turn), math.cos(facing * turn)
+        for _ in range(6):
+            ahead = rng.choice((rng.uniform(0.2, 3), rng.uniform(0.2, 20), rng.uniform(5, 50)))
+            aside = ahead * rng.uniform(-1, 1)
+            x = int(px + 256 * (ahead * cosine + aside * sine))
+            y = int(py - 256 * (ahead * sine - aside * cosine))
+            if not (0 <= x < 0x4000 and 0 <= y < 0x4000):
+                continue
+            width, tall, foot = rng.randint(1, 0x0480), rng.randint(0, 0x0300), rng.randint(-300, 300)
+            texels = rng.randint(1, 255)
+            depth = ((x - px) * cosine + (py - y) * sine) / 256
+            right = ((x - px) * sine - (py - y) * cosine) / 256
+            left_edge = centre / 256 + focal / 256 * (right - width / 512) / depth
+            right_edge = centre / 256 + focal / 256 * (right + width / 512) / depth
+            first, last = max(0, math.ceil(left_edge)), min(columns, math.ceil(right_edge)) - 1
+            got = host.command(0x0011, [x, y, width, tall, foot & 0xFFFF, texels], 1)
+            if got[0] == 0:
+                if last >= first:  # only when an edge falls on the very column
+                    edge_error = max(edge_error, min(right_edge - math.floor(right_edge), columns - left_edge))
+                continue
+            assert abs(got[0] / 256 - depth) < 0.01, (got, depth)
+            got_first, got_last, position, step, top, bottom = (host.read_word() for _ in range(6))
+            assert 0 <= got_first <= got_last < columns
+            assert position + step * (got_last - got_first) < texels * 256, "past the edge of the picture"
+            for have, want, edge in ((got_first, first, left_edge), (got_last, last, right_edge)):
+                if have != want:
+                    edge_error = max(edge_error, abs(edge - round(edge)))
+            if (got_first, got_last) == (first, last):
+                true_step = texels / (right_edge - left_edge)
+                for column, have in ((first, position), (last, position + step * (last - first))):
+                    miss = abs(have / 256 - (column - left_edge) * true_step) / max(1, true_step)
+                    texel_error = max(texel_error, miss)
+            for have, z in ((top, tall + foot), (bottom, foot)):
+                want = max(-127.99, min(127.99, z / 256 * height / 256 / depth))
+                row_error = max(row_error, abs(sext16(have) / 256 - want))
+            seen += 1
+        assert host.command(0x0000, [], 2) == [0x00D5, 0x0100]
+    assert seen >= 500, seen
+    assert edge_error <= 0.02, edge_error
+    assert texel_error <= 1, texel_error
+    assert row_error <= 0.15, row_error
+    print(f"  ok  BILLBOARD random, {seen} in view, edges within {edge_error:.3f} column,")
+    print(f"      texture within {texel_error:.2f} texel or column, rows within {row_error:.3f}")
 
 
 def main() -> None:
@@ -352,6 +521,8 @@ def main() -> None:
         [0x0080, 0x0000],
     )
     view_tests(host, ordered)
+    billboard_tests(host, ordered)
+    polygon_tests(host, ordered)
     # The view has its own memory. The matrix that doubles X is still there.
     check(host, ordered, "PROJECT after the view tests", 0x0008, [1, 0x0100, 0x0000, 0x0400], [0x0080, 0x0000])
     print("all host tests passed")
