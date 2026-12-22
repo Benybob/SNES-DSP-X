@@ -22,7 +22,7 @@ full. It is frozen, still here, and games made for it keep working: see
 [Inside the program](#inside-the-program) · [The ID check](#the-id-check-and-the-cpu-fallback) ·
 [How the kit builds a program](#how-the-kit-builds-a-program) · [Commands](#ready-made-commands) ·
 [Where the speed comes from](#where-the-speed-comes-from) · [Limits](#limits) ·
-[Examples](#examples) · [Tests](#tests) · [Layout](#layout)
+[Examples](#examples) · [Benchmarks](#benchmarks) · [Tests](#tests) · [Layout](#layout)
 
 ## Quick start
 
@@ -362,22 +362,74 @@ gained under 1 frame per second (fps). Handing over whole walls gained about 5 f
 
 ## Examples
 
-| Example | Shows | Instructions used | Result |
+| Example | Shows | Instructions used | In the emulator |
 | --- | --- | --- | --- |
-| [examples/aim-demo](examples/aim-demo) | a small demo ROM with a command of its own | 315 of 2048 | ends on `ALL PASS` |
-| [examples/wolf3d](examples/wolf3d/README.md) | Wolfenstein 3-D: walls and sprites | 836 of 2048 | the chip adds about 5 fps in the demos |
-| [examples/another-world](examples/another-world/README.md) | Another World: polygons | 429 of 2048 | the chip adds about 1.4 fps on average |
+| [aim-demo](examples/aim-demo/README.md) | the smallest complete use, with a command of its own | 315 of 2048 | ends on `ALL PASS` |
+| [hardware-test](examples/hardware-test/README.md) | measures a real chip, its port, and the save RAM | 470 of 2048 | all tests pass |
+| [wolf3d](examples/wolf3d/README.md) | Wolfenstein 3-D: walls and sprites | 836 of 2048 | the chip adds about 5 fps |
+| [another-world](examples/another-world/README.md) | Another World: polygons | 429 of 2048 | the chip adds about 1.4 fps on average |
+| [doom](examples/doom/README.md) | a new Doom engine for the first level | 1236 of 2048 | about 20 fps with the chip, 8 without |
 
-Speeds are from Mesen, and most of each game's total gain is rewritten SNES code, not the
-chip. The two games hold no ROM and no artwork. You build them from your own copy:
+Speeds are from Mesen. In the two ROM hacks, most of the total gain is rewritten SNES code,
+not the chip. In Doom it is the other way round.
+
+### How each one uses the chip
+
+Each example answers the same question in a different way: *which part of the work can be
+described in a few words?*
+
+| | Sent to the chip | What comes back | What the SNES does meanwhile |
+| --- | --- | --- | --- |
+| Aim demo | target and speed: 3 words | the speed in x and y | nothing, the answer is quick |
+| Wolfenstein | the view, once per frame. Then both ends of a wall, and one request for each visible piece | first and last screen column; then texture position and height for each column | draws the last column |
+| Another World | a place, a zoom, and the shape's bytes straight from the ROM | left and right edge for each row | fills the last row |
+| Doom | the view, once per frame. Then one wall at a time: first only where it is, and its heights and art if it can be seen | whether it can be seen at all; then finished copy orders: from where, to where, how many rows | copies the last piece |
+
+**Aim demo.** One command does an arctangent, a sine, a cosine and two multiplications.
+With ready-made single commands, the SNES would have to carry every value in between.
+
+**Wolfenstein 3-D.** The game's own map walk stays on the SNES. The chip replaces the
+arctangents that decide where a wall starts and ends, and the division for each column.
+The first version sent single arctangents and gained almost nothing. The gain came with
+`WALL`: one request, many answers, and the chip always works one column ahead.
+
+**Another World.** Everything on the screen is a flat polygon. The chip scales the points,
+walks both edges, and gives one word per row. Shapes that are quicker on the CPU, such as
+single dots and boxes, never go to the chip.
+
+**Doom.** This one goes furthest. The chip also keeps the state that decides what is
+visible: which rows of each screen column are still open. So it can turn down a hidden wall
+after a few words, and it hands out addresses that are ready to use. The SNES mostly
+copies. This is what a program made for one game can do and a shared set of
+commands cannot.
+
+Three things turned out the same in all three games:
+
+1. **Send whole jobs.** Asking for single numbers gained almost nothing.
+2. **Let the chip work ahead.** It prepares the next answer while the SNES uses the last one.
+3. **Keep the CPU version.** Every game checks the chip's ID and stays playable without it,
+   even if the chip stops in the middle of a level.
+
+The games hold no ROM, artwork, level or sound. You build them from your own copy; for
+Doom that is the free shareware file. Doom also needs the Python package numpy.
 
 ```
 python examples/wolf3d/make_wolf3d.py "your rom.sfc"
 python examples/another-world/make_another_world.py "your rom.sfc"
+python examples/doom/make_doom.py "path to/DOOM1.WAD"
 ```
 
-[examples/to_dspx.py](examples/to_dspx.py) is how they moved from DSP-5 to DSP-X. Only the
-expected ID, the title, and the checksum changed.
+[examples/to_dspx.py](examples/to_dspx.py) is how the two ROM hacks moved from DSP-5 to DSP-X.
+Only the expected ID, the title, and the checksum changed.
+
+## Benchmarks
+
+Every example has a benchmark with a results page. The results also go to the save RAM:
+frames per second, slowest second, time spent waiting for the chip, wrong answers, and a
+check that the finished frames are exactly the emulator's.
+
+- [docs/x6-test.md](docs/x6-test.md): what to run on a real cartridge, and in which order
+- [bench/README.md](bench/README.md): the format, and how to use it in your own game
 
 ## Tests
 
@@ -387,6 +439,7 @@ expected ID, the title, and the checksum changed.
   word for word
 - the documented examples, and floating-point or integer models of the larger commands
 - the demo ROMs on a 65816 model: with the right program, a different one, and none
+- the hardware test ROM: it builds, and the reader understands the results from Mesen
 - the kit's own checks: overlapping RAM, calls nested too deep, repeated numbers, and more
 
 The two games were also compared with their DSP-5 versions in Mesen. Wolfenstein drew 1611
@@ -399,11 +452,12 @@ checks from 18 starting points. More in [docs/dsp-x.md](docs/dsp-x.md#what-was-t
 ```
 dspx/dspx.py             the kit
 dspx/modules/            the ready-made commands
-examples/                the demo and the two games
+examples/                the demo, the hardware test, and the three games
+bench/                   results in the save RAM: the SNES routines and the reader
 dsp/dspasm.py            assembler for the chip
 dsp/upd7725.py           clean-room model of the chip, used by the tests
 dsp/dsp5.asm             the frozen DSP-5 program
-snes/                    the 65816 assembler, CPU model, and DSP-5 demo
+snes/                    the 65816 assemblers, CPU model, and DSP-5 demo
 menu/                    starts ROMs in Mesen, with DSP-5 attached if asked
 tests/                   everything build.py runs
 docs/dsp-x.md            guide: projects and your own commands
@@ -411,6 +465,7 @@ docs/protocol.md         every ready-made command in detail
 docs/using.md            calling the chip from a game
 docs/dsp5.md             the shared DSP-5 program
 docs/card.md             files on a Super EverDrive X6
+docs/x6-test.md          what to run on a real console
 docs/testing.md          what was run and how to repeat it
 ```
 

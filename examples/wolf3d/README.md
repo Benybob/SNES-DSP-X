@@ -13,31 +13,71 @@ The game has its own chip program, [wolf.toml](wolf.toml), with only the six com
 uses: 836 of 2048 instructions. It was first made for the shared DSP-5 program, and that
 version can still be built. Both draw the same frames at the same speed.
 
-## What the chip does here
+## How the chip is used
 
-1. At boot the game sends `IDENT` (`$00`). Only its own signature and ID turn the chip
-   on (`$00D5` then `$0100` in the DSP-5 version). Then `CAPS` (`$0C`) tells it whether the wall and sprite commands are there.
-2. Once per frame it sends `SET_VIEW` (`$0D`).
-3. For each wall, and for each part of the map that might be skipped, it sends both
-   ends to `ANGLES` (`$0E`). The two angles give the screen columns.
-4. For each visible run of a wall it sends one `WALL` (`$0F`), and reads a texture
-   position and a height per column. The chip works out the next column while the
-   65816 draws this one. This is where most of the time is saved.
-5. For each object and enemy it sends `SPRITE` (`$10`) and reads its size and columns.
+### Why these commands
 
-That is about 190 angles and wall columns in an average frame. The chip is in use for
-24 to 26% of the time. Words go over 16 bits at a time, with RQM checked before each.
+Drawing one frame has two parts: working out *what* goes in each screen column, and
+copying the texture there. The chip cannot reach video memory or the ROM, so it can only
+help with the first part. That part is full of multiplications, divisions and
+arctangents, which the 65816 does slowly.
 
-With the first DSP-5 program (DSP-5 version only), which has no `CAPS`, the game uses `ATAN2` (`$04`) for the
-angles and does the rest itself. If `IDENT` fails, or the chip stops answering during
-play, it sends nothing more and uses the 65816. It stays playable either way.
+What matters most is how much work goes over with each request. The first version sent
+one arctangent at a time and gained under 1 fps, because the SNES waited for every
+answer. Handing over a whole wall gains about 5.
 
-`SPRITE` has to put a sprite on exactly the columns the original would. The game aims
-with those columns, so a more accurate answer made the recorded demos go wrong.
+| Command | Sent | Read back | Replaces |
+| --- | --- | --- | --- |
+| `IDENT` `$00` | nothing more | signature, ID | - |
+| `CAPS` `$0C` | nothing more | highest command | - |
+| `SET_VIEW` `$0D` | 10 words, once per frame | 1 word | - |
+| `ANGLES` `$0E` | 4 words: both ends of a wall or box | 2 angles | two software arctangents |
+| `WALL` `$0F` | 5 words: angle, distance, texture offset, first column, count | 2 words for each column: texture position, half height | a multiplication and a division for each column |
+| `SPRITE` `$10` | 3 words: x, y, width | 1 word if it is out of view, else 4: height, first and last column, step | a rotation, a perspective divide, and the scaling steps |
 
-One engine does all the angles in a frame. Splitting them between chip and CPU was
-slower: two walls that share a corner then got slightly different angles, and the
-renderer could no longer tell that nothing was visible between them.
+### One frame, step by step
+
+1. **View.** The game sends `SET_VIEW`: where the eye is, the angle, the focal length, the
+   middle column, the wall height scale, how far sprites are pulled forward, the number of
+   columns, and the sine and cosine. It reads one word back, so it knows the chip is done.
+2. **Walls to visit.** The map is a tree of boxes. For each box and wall that might be
+   seen, the game sends two corner points to `ANGLES`. The two angles give the first and
+   last screen column. If those columns are already covered, the wall or the whole branch
+   is skipped.
+3. **Wall columns.** For each piece of wall that shows, the game sends one `WALL`. Then,
+   for each column, it reads the texture position and the height, and draws that column.
+   **While the SNES draws, the chip works out the next column**, so its answer is usually
+   waiting. This overlap is where most of the gain comes from.
+4. **Things and enemies.** Each one goes to `SPRITE`. If the first word is 0 it is out of
+   view and the game moves on. Otherwise it reads three more words and draws the sprite,
+   cut off by the wall heights from step 3.
+
+An average demo frame uses about 190 angles, wall columns and sprites. The chip is in use
+for 25 to 28% of the time.
+
+### Timing at the port
+
+Each word goes over as one 16-bit load or store, after checking RQM in the high byte of
+the status register. The game waits for the chip for only about **1.1% of the time**. So a
+faster chip would hardly help here. Sending less, or handing over more, would.
+
+### Choosing the right arithmetic
+
+- `SPRITE` has to put a sprite on exactly the columns the original would. The game aims
+  with those columns, so a more accurate answer made the recorded demos go wrong.
+- One engine does all the angles in a frame. Splitting them between chip and CPU was
+  slower: two walls that share a corner then got slightly different angles, and the
+  renderer could no longer tell that nothing was visible between them.
+- Enemy logic keeps the game's own arctangent, so play does not change.
+
+### If something goes wrong
+
+At boot only this program's own signature and ID turn the chip on (`$00D5` then `$0100` in
+the DSP-5 version). `CAPS` then says whether the wall and sprite commands are there. With the
+first DSP-5 program, which has no `CAPS`, the game uses only `ATAN2` (`$04`).
+
+Every wait has a limit of 16,384 polls. If the chip stops answering, the game sends nothing
+more and the 65816 carries on in the same frame. It is slower, but fully playable.
 
 ## 60 Hz turning
 
@@ -71,7 +111,7 @@ Mesen 2.1.1, the game's two built-in demos, same ROM with and without the chip:
 | --- | --- | --- | --- |
 | Demo 1, average fps | 26.4 | 21.4 | 20.6 |
 | Demo 2, average fps | 23.0 | 18.9 | 18.2 |
-| Demo 1, slowest second | 22.6 | 18.1 | 17.1 |
+| Demo 1, slowest second | 22.3 | 18.1 | 17.1 |
 | Demo 2, slowest second | 16.5 | 13.8 | 13.1 |
 
 Live play, same inputs, frames per second:
@@ -85,9 +125,29 @@ Live play, same inputs, frames per second:
 In light scenes the view and the player's own movement go up to 30 fps.
 Enemies, doors and timers stay at the original 15 updates per second.
 
-What is sent matters more than how fast one answer is. Sending single arctangents
-gains under 1 fps, because the CPU waits for each. Handing over a whole wall
-gains about 5.
+## The benchmark
+
+Choose **Benchmark** in the main menu. It takes about three minutes and needs no input:
+
+1. It asks for the chip's ID 1,024 times and counts wrong answers.
+2. It plays both built-in demos, each with the chip and then on the CPU alone, with no frame
+   limit.
+3. It plays demo 1 once more with the chip and compares 184 finished frames, one by one,
+   with the ones from the emulator. The frames do not depend on timing: 734 of them stayed the
+   same when the chip's answers were delayed at random. So any difference on a console is
+   a wrong answer from the chip.
+
+The results page stays on the screen, and everything is written to the save RAM. Read it
+with [bench/read_save.py](../../bench/read_save.py). Normal play is unchanged: the same 734
+frames match the build without the save.
+
+## What you can reuse
+
+- `SET_VIEW`, `ANGLES` and `WALL` fit any view made of flat upright walls: mazes, dungeon
+  crawlers, a road with walls. They know nothing about this game's data.
+- For sprites use `BILLBOARD` (`$11`), not `SPRITE`. It is the accurate, general one.
+- The pattern matters more than the commands: one request, many answers, and the chip
+  works on the next answer while you use the last one.
 
 The hack has a **Benchmark** line at the end of the main menu. It plays both demos
 with the chip and then without it, and shows fps, CPU load, memory and DSP use.

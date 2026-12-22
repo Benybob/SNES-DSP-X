@@ -1,0 +1,8 @@
+code = "DOOM"
+title = "E1M1"
+source = ["doom.asm"]
+
+[commands]
+VIEW = 0x01
+SEG = 0x02
+CLIP = 0x03

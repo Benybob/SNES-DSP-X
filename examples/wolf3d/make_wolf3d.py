@@ -15,7 +15,7 @@ then wolf3d-dsp5.bps adds the new code on top. Python 3 alone is enough.
 import hashlib, os, sys, zlib
 
 BASE_SHA1 = "88fe872eb984af84f8ca7633ef5bd3904a2baeb4"   # 1,048,576 bytes, no copier header
-OUT_SHA1 = "374fd7bffd41f0b119b0f65ba6ac01532a1b04bd"
+OUT_SHA1 = "8832a31e5dc9393f11d97b438b2415f0f06970ac"
 
 SKY = 0x7E                      # colour number set aside for ceiling and floor
 NS = 8

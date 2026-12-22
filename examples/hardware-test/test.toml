@@ -1,0 +1,15 @@
+# The chip program of the hardware test.
+code = "TEST"
+title = "HW TEST"
+source = ["test.asm"]
+
+[commands]
+SINCOS = 0x03
+ATAN2 = 0x04
+DISTANCE = 0x05
+RECIPROCAL = 0x06
+DOT = 0x0A
+BURN = 0x20
+SINK = 0x21
+SOURCE = 0x22
+MEMTEST = 0x23
