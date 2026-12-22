@@ -19,6 +19,9 @@ is the guide for a ROM hack or a homebrew: which port to use, how to
 detect the program, and which work belongs on the chip. [docs/protocol.md](docs/protocol.md)
 is the command contract.
 
+[examples/wolf3d](examples/wolf3d/README.md) is a real game that uses the chip,
+with what it gained and what it did not.
+
 ## What a caller can do
 
 The command set is fixed-width 16-bit words. Angles run from 0 to 65535
@@ -115,6 +118,7 @@ docs/testing.md          what was run and how to run it again
 docs/card.md             where the files go on a Super EverDrive X6
 docs/claude-x6-dsp5-access-prompt.md
                          paste-ready note for a caller on this X6
+examples/wolf3d/         Wolfenstein 3-D hack that calls ATAN2; patch and builder
 menu/menu.py             list library.txt and start Mesen
 menu/library.txt         title, ROM path, and which DSP image to use
 ```
