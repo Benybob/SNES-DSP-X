@@ -1,4 +1,9 @@
-# Using DSP-5 from a hack or a homebrew
+# Calling the chip from a hack or a homebrew
+
+Written for the shared DSP-5 program. For [DSP-X](dsp-x.md) the ports, the waiting, and the
+commands are the same. Three things differ: the title starts with `DSPX` and your code,
+`IDENT` must answer your own `DSPX_SIG` and `DSPX_ID`, and the numbers are the ones in
+your project file.
 
 DSP-5 is a program for the uPD77C25. A SNES game already on a cart, or
 a new program you write, talks to it through the same two registers a

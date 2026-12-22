@@ -1,4 +1,22 @@
-# Installing DSP-5 on a Super EverDrive X6
+# Files on a Super EverDrive X6
+
+## DSP-X games
+
+| Card path | File |
+| --- | --- |
+| `SPED\DSP\DSPX<code>.BIN` | the game's chip program |
+| anywhere in `Games` | the game, `DSPX<code>.sfc`, not the Mesen file |
+
+The menu needs one rule: when the header asks for a DSP and the title starts with `DSPX`,
+open `SPED\DSP\<title up to the first space, at most 8 characters>.BIN`. If that file is
+missing, the menu reports that the DSP firmware was not found. The owner's card has a private
+menu with this rule since 2026-12-22. That menu is not in this repository, and it has not
+been confirmed on the console yet. An unmodified Krikzz menu does not have the rule; the
+game then runs on the CPU.
+
+The rest of this page is about the shared DSP-5 program.
+
+## Installing DSP-5
 
 The card in this write-up is the owner's Super EverDrive X6, drive
 `F:`, volume label `SEVERDRIVE`, FAT32. The copy below matches that

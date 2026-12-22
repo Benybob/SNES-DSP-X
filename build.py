@@ -1,4 +1,4 @@
-"""Build DSP-5, assemble the demo, and run the test suites.
+"""Build the frozen DSP-5 program and its demo, and run every test, the DSP-X kit's included.
 
     python build.py
 
@@ -20,10 +20,12 @@ def main() -> None:
     from tests.test_host import main as host_main
     from tests.test_demo import main as demo_main
     from tests.test_menu import main as menu_main
+    from tests.test_dspx import main as dspx_main
 
     host_main()
     demo_main()
     menu_main()
+    dspx_main()
 
 
 if __name__ == "__main__":

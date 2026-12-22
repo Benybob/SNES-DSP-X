@@ -1,16 +1,20 @@
-# Example: Another World (Out of This World) with DSP-5
+# Example: Another World (Out of This World) with DSP-X
 
-A hack of the SNES release that draws its polygons with DSP-5. The whole game is
+A hack of the SNES release that draws its polygons with the chip. The whole game is
 flat polygons, so it is a good test of `SCREEN` (`$12`) and `POLYGON` (`$13`).
 
 Over 13 playable starting points the original averages 9.3 pictures a second. This
 build averages 12.8. Rewritten 65816 code gives about 2.1 of that gain, and **the chip
 about 1.4 on top**. The pictures are the same as the original's.
 
-## What DSP-5 does here
+The game has its own chip program, [aw.toml](aw.toml), with only the three commands it
+uses: 429 of 2048 instructions. It was first made for the shared DSP-5 program, and that
+version can still be built. Both draw the same pictures at the same speed.
 
-1. At the start the game sends `IDENT` (`$00`). Only `$00D5` then `$0100` turns the
-   chip on. Then `CAPS` (`$0C`) must answer `$0013` or more.
+## What the chip does here
+
+1. At the start the game sends `IDENT` (`$00`). Only its own signature and ID turn the
+   chip on (`$00D5` then `$0100` in the DSP-5 version). Then `CAPS` (`$0C`) must answer `$0013` or more.
 2. It sends `SCREEN` once: 320 x 200 drawing coordinates onto 224 x 160 pixels.
 3. For each polygon it sends `POLYGON` with the place, the zoom, and the shape's bytes
    exactly as they lie in the ROM.
@@ -76,16 +80,20 @@ You need your own copy of the original US ROM (1,048,576 bytes, or with a 512-by
 header). No ROM, artwork or finished game is stored here, so do not ask for one.
 
 ```
+python make_another_world.py "your rom.sfc"
+```
+
+That writes `DSPXAW.sfc`, `DSPXAW.BIN`, and `DSPXAW (Mesen).sfc` to `build/dspx`. The script applies `another-world-dsp5.bps`, which holds only new code and tables, and
+checks the result.
+
+For the version that uses the shared DSP-5 program, name the output. For Mesen, run
+`python build.py` at the top of this repository first:
+
+```
 python make_another_world.py "your rom.sfc" "DSP5 Another World.sfc"
-```
-
-The script applies `another-world-dsp5.bps`, which holds only new code and tables, and
-checks the result. For Mesen, run `python build.py` at the top of this repository first, then:
-
-```
 python make_another_world.py "your rom.sfc" "Another World Mesen.sfc" --mesen ../../build/dsp5.bin
 ```
 
-For a Super EverDrive X6, use the first file, never the Mesen one. The chip is used only
-if the card's menu loads `DSP5.BIN`, and only if that file is this version or later; see
+For a Super EverDrive X6, never use a Mesen file. The chip is used only if the card's
+menu loads the program, and the DSP-5 version needs this `DSP5.BIN` or a later one; see
 `docs/card.md`. Otherwise the game uses the CPU.

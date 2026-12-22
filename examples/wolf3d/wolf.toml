@@ -1,0 +1,11 @@
+# Only what the Wolfenstein 3-D example uses (examples/wolf3d).
+code = "WOLF"
+title = "WOLFENSTEIN"
+
+[commands]
+ATAN2 = 0x04
+CAPS = 0x0C
+SET_VIEW = 0x0D
+ANGLES = 0x0E
+WALL = 0x0F
+SPRITE = 0x10

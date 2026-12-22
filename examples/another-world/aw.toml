@@ -1,0 +1,8 @@
+# Only what the Another World example uses (examples/another-world).
+code = "AW"
+title = "ANOTHER WORLD"
+
+[commands]
+CAPS = 0x0C
+SCREEN = 0x12
+POLYGON = 0x13
