@@ -3,10 +3,11 @@
 A hack of the SNES release that uses DSP-5 inside the wall renderer. It shows
 what the chip is good for in a real game, and how much it is worth there.
 
-The original draws about 15 pictures a second. This build draws 20 to 26 in the
+The original draws about 15 pictures a second. This build draws 25 to 27 in the
 play tests below, with shaded walls, sprites, floor and ceiling. Rewritten 65816
-code and a larger ROM take it from 15 to about 20. **The chip adds about 4 pictures
-a second on top** in the game's own demos.
+code and a larger ROM take it from 15 to about 20. **The chip adds about 5 pictures
+a second on top** in the game's own demos. While you turn, the view also slides
+between pictures, so turning moves at 60 a second.
 
 ## What DSP-5 does here
 
@@ -20,8 +21,8 @@ a second on top** in the game's own demos.
    65816 draws this one. This is where most of the time is saved.
 5. For each object and enemy it sends `SPRITE` (`$10`) and reads its size and columns.
 
-That is about 190 angles and wall columns in an average picture. The chip is busy for
-21 to 23% of the time. Words go over 16 bits at a time, with RQM checked before each.
+That is about 190 angles and wall columns in an average picture. The chip is in use for
+24 to 26% of the time. Words go over 16 bits at a time, with RQM checked before each.
 
 With the first DSP-5 program, which has no `CAPS`, the game uses `ATAN2` (`$04`) for the
 angles and does the rest itself. If `IDENT` fails, or the chip stops answering during
@@ -34,11 +35,29 @@ One engine does all the angles in a picture. Splitting them between chip and CPU
 slower: two walls that share a corner then got slightly different angles, and the
 renderer could no longer tell that nothing was visible between them.
 
+## 60 Hz turning
+
+A full new picture 60 times a second is out of reach: copying one to video memory takes
+about a fifth of a frame, and drawing it takes more than a whole one. Turning can still
+move every frame, because a small turn is almost a sideways shift.
+
+While the player turns, each picture is drawn 8 columns wider on the side coming into
+view. `SET_VIEW` takes the centre and the number of columns, so the chip needs no new
+command for this. In each frame without a new picture, the SNES scrolls the last one by
+the angle turned since. HDMA keeps the status bar still.
+
+The slid pictures are very slightly off in perspective until the next real one. Walking,
+enemies and doors do not move at 60. The slide is off in the demos and the benchmark, and
+it needs the current DSP-5 program: without the chip, or with the first program, the game
+does not slide.
+
 ## What it does not do
 
 The chip does not draw, shade, scale, play sound, or run the enemies. The shading
 is ordinary SNES work: darker copies of the textures in ROM, and HDMA for the floor
-and ceiling. Enemy logic keeps the game's own arctangent, so play is unchanged.
+and ceiling. Many wall columns are stored ready scaled and shaded, and the SNES copies
+them with DMA. Consoles with CPU revision 1 skip that part, because DMA next to HDMA
+can crash them. Enemy logic keeps the game's own arctangent, so play is unchanged.
 
 ## Measured
 
@@ -46,25 +65,25 @@ Mesen 2.1.1, the game's two built-in demos, same ROM with and without the chip:
 
 | | This program | First program, `ATAN2` only | CPU only |
 | --- | --- | --- | --- |
-| Demo 1, average fps | 23.3 | 19.6 | 18.9 |
-| Demo 2, average fps | 20.6 | 17.5 | 16.9 |
-| Demo 1, slowest second | 20.0 | 17.0 | 15.7 |
-| Demo 2, slowest second | 15.5 | 12.6 | 12.8 |
+| Demo 1, average fps | 26.4 | 21.4 | 20.6 |
+| Demo 2, average fps | 23.0 | 18.9 | 18.2 |
+| Demo 1, slowest second | 22.6 | 18.1 | 17.1 |
+| Demo 2, slowest second | 16.5 | 13.8 | 13.1 |
 
-Live play, same inputs:
+Live play, same inputs, new pictures a second:
 
 | | Original game | This program | CPU only |
 | --- | --- | --- | --- |
-| Turning on the spot | 15.0 | 25.4 | 20.0 |
-| Door, gunfight, strafing | 14.8 | 26.0 | 20.0 |
-| Standing in a heavy view | 15.0 | 20.1 | not run |
+| Turning on the spot | 15.0 | 25.4, sliding at 60 | 20.3 |
+| Door, gunfight, strafing | 14.8 | 24.8, sliding at 60 in turns | 20.1 |
+| Standing in a heavy view | 15.0 | 27.3 | 20.1 |
 
 In light scenes the picture and the player's own movement go up to 30 a second.
 Enemies, doors and timers stay at the original 15.
 
 What is sent matters more than how fast one answer is. Sending single arctangents
-gained 0.7 fps at best, because the CPU waited for each. Handing over a whole wall
-gained about 4.
+gains under 1 fps, because the CPU waits for each. Handing over a whole wall
+gains about 5.
 
 The hack has a **Benchmark** line at the end of the main menu. It plays both demos
 with the chip and then without it, and shows fps, CPU load, memory and DSP use.
@@ -80,7 +99,8 @@ header). No ROM, artwork or finished game is stored here, so do not ask for one.
 python make_wolf3d.py "your rom.sfc" "DSP5 Wolfenstein.sfc"
 ```
 
-The script computes the shaded and enlarged textures from your ROM, applies
+The script computes the shaded and enlarged textures and the ready-made wall columns
+from your ROM, applies
 `wolf3d-dsp5.bps`, and checks the result. The BPS only works through the script; an
 ordinary patcher will refuse your ROM.
 
