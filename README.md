@@ -42,6 +42,14 @@ and Mode 7 A/B/C/D are Q8.8, the same fraction the PPU uses.
 | `$09` | MODE7 | A, B, C, D for 1 to 16 scanlines |
 | `$0A` | DOT | One Q8.8 dot product |
 | `$0B` | RESET | Restores the power-on matrix and camera |
+| `$0C` | CAPS | Highest opcode this program knows |
+| `$0D` | SET_VIEW | Stores a first-person view for the next three |
+| `$0E` | ANGLES | Angles from the view to both ends of a wall |
+| `$0F` | WALL | Texture position and height for each column of a wall |
+| `$10` | SPRITE | Size and columns of an upright sprite on the map |
+
+`$0C` to `$10` came later. The version word is still `$0100`; `CAPS` tells
+the two programs apart.
 
 Any other opcode returns one word, `$FFFF`, and does not consume
 arguments. `docs/protocol.md` is the contract, including the examples
@@ -79,7 +87,7 @@ counter-clockwise.
 The chip pays off when the SNES hands it a list. One sine, one
 distance, or one screen column is cheaper on the 65816, which already
 has a multiplier at `$4202` and a divider at `$4204`. A batch of up to
-16 points is the case this program is for. It cannot draw pixels, mix
+16 points, or a whole run of wall columns, is the case this program is for. It cannot draw pixels, mix
 audio, or read WRAM.
 
 ## What this tree keeps out
@@ -88,7 +96,7 @@ The program ROM is 2048 instructions and the data ROM is the sine table
 plus the arctangent table. There is no prime search, no audio mixer, no
 compressor, and no pixel writer. The SNES CPU already multiplies one
 pair on its own. The chip earns the round trip when the SNES hands it a
-list of points or a band of Mode 7 lines.
+list of points, a band of Mode 7 lines, or a wall.
 
 No Nintendo DSP firmware is in this repository. `DSP1.BIN`, `DSP1B.BIN`,
 `DSP2.BIN`, `DSP3.BIN`, and `DSP4.BIN` on a cart are left as they are.
@@ -118,7 +126,7 @@ docs/testing.md          what was run and how to run it again
 docs/card.md             where the files go on a Super EverDrive X6
 docs/claude-x6-dsp5-access-prompt.md
                          paste-ready note for a caller on this X6
-examples/wolf3d/         Wolfenstein 3-D hack that calls ATAN2; patch and builder
+examples/wolf3d/         Wolfenstein 3-D hack that uses the wall and sprite commands
 menu/menu.py             list library.txt and start Mesen
 menu/library.txt         title, ROM path, and which DSP image to use
 ```
@@ -138,7 +146,7 @@ That command runs the host suite, the co-sim, and the launch-menu test, then wri
 
 | File | Size | Role |
 | --- | --- | --- |
-| `build/dsp5.bin` | 8192 | Program image. 1273 instructions are used; the rest is NOP padding. |
+| `build/dsp5.bin` | 8192 | Program image. 1328 instructions are used; the rest is NOP padding. |
 | `build/dsp5-demo.sfc` | 32768 | LoROM the EverDrive menu can list. |
 | `build/dsp5-demo-mesen.sfc` | 40960 | The same ROM with `dsp5.bin` appended for Mesen. |
 
@@ -222,7 +230,8 @@ to another coder.
 
 The assembler in `dsp/dspasm.py` accepts the syntax used by `dsp5.asm`:
 labels, `ld`, `mov`, `nop`, `ret`, `jmp`, `call`, the ALU forms, `.dw`,
-`.sine`, and `.atan`. Serial destinations are not implemented in the
+`.sine`, `.atan`, `.rept` with `.endr`, `.+N` as a jump target, and one
+instruction written as its parts with `|` between them. Serial destinations are not implemented in the
 Python core, and the firmware does not use them.
 
 The multiply timing follows the uPD7725 pipeline Mesen uses. `M` is the

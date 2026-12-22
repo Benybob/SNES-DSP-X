@@ -321,6 +321,118 @@ One result word: `$FFFF`. No further argument words are consumed.
 The next word the SNES sends is a new opcode. `$00EE` is the value
 the demo uses for this check.
 
+Opcodes `$0C` to `$10` were added after the first release. `IDENT` still
+returns version `$0100`, because every older command answers as before.
+Send `CAPS` to find out whether they are there.
+
+### `$0C` CAPS
+
+No arguments. One result word: the highest opcode this program knows,
+`$0010`. The first release does not know `$0C` and returns `$FFFF`, like
+any unknown opcode, so this is safe to send after a good `IDENT`.
+
+```
+in:  000C
+out: 0010
+```
+
+### `$0D` SET_VIEW
+
+Ten words that describe a first-person view. One result word: `$000D`.
+`ANGLES`, `WALL`, and `SPRITE` read it. Send it once per picture, before
+any of them. There is no default view, and `RESET` does not clear one.
+It is separate from the matrix and from `SET_CAMERA`.
+
+| Word | Meaning |
+| --- | --- |
+| x, y | Eye position on the map, Q8.8 tiles, 0 up to 64. Map y grows **downwards**. |
+| angle | Where the eye looks. `0` is +x, `$4000` is up the map (-y). |
+| focal | Focal length in screen columns, Q8.8. |
+| centre | The column straight ahead, Q8.8. |
+| height | Wall height scale, Q8.8. A wall one tile away is this many rows high. |
+| setback | `SPRITE` takes this off the depth before it works out the size, Q8.8 tiles. `0` for none. |
+| columns | Width of the view in columns. |
+| sine, cosine | Q1.15, for `SPRITE` only. Pass the pair your game uses for sprites. |
+
+```
+in:  000D 0800 0800 0000 589A 3873 5998 0040 0070 0000 7FFF
+out: 000D
+```
+
+That is an eye at (8, 8) looking along +x, with a 112-column view, a focal
+length of 88.6 columns, and a height scale of 89.6 rows. The examples below
+follow it.
+
+### `$0E` ANGLES
+
+Four words: x1, y1, x2, y2, two map points in the units of `SET_VIEW`.
+Two result words: the angle to each point, measured from the view angle.
+`$0000` is straight ahead and `$4000` is a quarter turn to the left. Unlike
+`ATAN2` it interpolates its table. The error is about 1.5/65536 of a turn.
+A point at the eye returns minus the view angle.
+
+```
+in:  000E 0A00 0800 0800 0600
+out: 0000 4000
+```
+
+The chip works out the second angle while the first is being read.
+
+### `$0F` WALL
+
+One flat wall, column by column. Five words, then two result words for each
+column.
+
+| Word | Meaning |
+| --- | --- |
+| angle | View angle minus the direction of the wall's normal. The normal points from the eye to the wall. |
+| distance | From the eye to the wall's plane, Q8.8 tiles. A negative distance mirrors the texture. |
+| offset | Texture position at the foot of that normal, Q8.8 tiles. |
+| first | First column. |
+| count | Number of columns. `0` returns no result words. |
+
+| Result | Meaning |
+| --- | --- |
+| position | Texture position, Q6.10 tiles. The low 4 bits are zero. The low 10 bits are the place inside the tile. |
+| half height | Rows from the horizon to the top of the wall, Q8.8. It is limited to `$7FFF`. |
+
+```
+in:  000F 0000 0200 0800 0036 0004
+out: 2030 1663 2020 1663 2000 1663 1FF0 1663
+```
+
+Every column asked for has to see the wall's plane in front of the eye.
+Clip the run first, for example with the two results of `ANGLES`. The chip
+works out the next column while the SNES draws this one, so read a column,
+draw it, then read the next. Read every column you asked for.
+
+### `$10` SPRITE
+
+An upright sprite at a map point. Three words: x, y, and its width in
+texels, where 64 texels are one tile. The first result word is half its
+height in rows, Q8.8. **`0` means it is not in view, and no more words
+follow.** Any other value is followed by three words:
+
+| Result | Meaning |
+| --- | --- |
+| first, last | Signed columns, not clipped to the view. |
+| step | Texels per column, Q8.8. |
+
+```
+in:  0010 0A00 0800 0020
+out: 19A7 002C 0044 0147
+in:  0010 0600 0800 0020
+out: 0000
+```
+
+A sprite is not in view when it is behind the eye, when it is 1.5 times as
+far sideways as ahead or more, when it is less than a column wide, or when
+all of it is off the view. The middle of the view here is `columns / 2`, not
+the `centre` of `SET_VIEW`. Every step drops its fraction. That is on
+purpose: it gives the same columns as the integer math of the game this was
+written for, and that game aims with them. `ref_sprite` in
+`tests/test_host.py` is the exact arithmetic.
+
 ## What was left out
 
 DSP-1 splits its program into separate attitude paths, mixes several
@@ -329,7 +441,7 @@ Pilotwings and Mario Kart depend on. DSP-5 drops that layout. It also
 has no single-multiply command and no data-dump command. The SNES CPU
 already multiplies one pair faster than a round trip through this port.
 The chip pays off when the SNES hands it a list: a rotation, a set of
-points, or a Mode 7 band.
+points, a Mode 7 band, or the columns of a wall.
 
 DSP-5 does not search for primes, mix audio, compress bytes, or draw
 pixels. The data ROM holds the sine table and the arctangent table and

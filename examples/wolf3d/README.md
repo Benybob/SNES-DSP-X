@@ -3,28 +3,32 @@
 A hack of the SNES release that uses DSP-5 inside the wall renderer. It shows
 what the chip is good for in a real game, and how much it is worth there.
 
-The original draws about 15 pictures a second. This build draws about 20, with
-shaded walls, sprites, floor and ceiling. **Most of that speed comes from
-rewritten 65816 code and a larger ROM, not from the chip.** The chip adds about
-0.5 to 0.7 frames a second in the game's own demos, and up to 1.6 on the best floor
-measured.
+The original draws about 15 pictures a second. This build draws 20 to 26 in the
+play tests below, with shaded walls, sprites, floor and ceiling. Rewritten 65816
+code and a larger ROM take it from 15 to about 20. **The chip adds about 4 pictures
+a second on top** in the game's own demos.
 
 ## What DSP-5 does here
 
-To draw a wall, the renderer needs the direction from the player to each end of it:
-an arctangent of the X and Y distance. It asks for the same angle again when it
-tests whether a whole part of the map can be skipped. That is about 40 to 45
-arctangents per picture, and the 65816 has no instruction for one.
+1. At boot the game sends `IDENT` (`$00`). Only `$00D5` then `$0100` turns the chip
+   on. Then `CAPS` (`$0C`) tells it whether the wall and sprite commands are there.
+2. Once a picture it sends `SET_VIEW` (`$0D`).
+3. For each wall, and for each part of the map that might be skipped, it sends both
+   ends to `ANGLES` (`$0E`). The two angles give the screen columns.
+4. For each visible run of a wall it sends one `WALL` (`$0F`), and reads a texture
+   position and a height per column. The chip works out the next column while the
+   65816 draws this one. This is where most of the time is saved.
+5. For each object and enemy it sends `SPRITE` (`$10`) and reads its size and columns.
 
-The game sends each of those to the chip:
+That is about 190 angles and wall columns in an average picture. The chip is busy for
+21 to 23% of the time. Words go over 16 bits at a time, with RQM checked before each.
 
-1. At boot it sends `IDENT` (`$00`). Only `$00D5` then `$0100` turns the chip on.
-2. For each wall corner it sends `ATAN2` (`$04`), then dx and dy, and reads one
-   angle back. It checks RQM before every byte.
-3. The angle picks the screen column, and the 65816 draws the wall.
+With the first DSP-5 program, which has no `CAPS`, the game uses `ATAN2` (`$04`) for the
+angles and does the rest itself. If `IDENT` fails, or the chip stops answering during
+play, it sends nothing more and uses the 65816. It stays playable either way.
 
-If `IDENT` fails, or the chip stops answering during play, the game sends nothing
-more and uses its own arctangent. It stays playable either way.
+`SPRITE` has to put a sprite on exactly the columns the original would. The game aims
+with those columns, so a more accurate answer made the recorded demos go wrong.
 
 One engine does all the angles in a picture. Splitting them between chip and CPU was
 slower: two walls that share a corner then got slightly different angles, and the
@@ -40,18 +44,27 @@ and ceiling. Enemy logic keeps the game's own arctangent, so play is unchanged.
 
 Mesen 2.1.1, the game's two built-in demos, same ROM with and without the chip:
 
-| | DSP-5 | CPU only | Gain |
+| | This program | First program, `ATAN2` only | CPU only |
 | --- | --- | --- | --- |
-| Demo 1, average fps | 19.6 | 18.9 | 0.7 |
-| Demo 2, average fps | 17.5 | 17.0 | 0.5 |
+| Demo 1, average fps | 23.3 | 19.6 | 18.9 |
+| Demo 2, average fps | 20.6 | 17.5 | 16.9 |
+| Demo 1, slowest second | 20.0 | 17.0 | 15.7 |
+| Demo 2, slowest second | 15.5 | 12.6 | 12.8 |
 
-These were taken just before a last change to colour values only. An earlier build
-of the hack, without the shading, was toured through 16 floors: the gain ran from
-nothing, on floors already at the 20 fps cap, to 1.6 fps on floor 11.
+Live play, same inputs:
 
-Speed matters inside the chip too. With the first `ATAN2`, about 1,042 chip
-instructions a call, this hack ran slower with DSP-5 than without it. The current
-one takes about 175 and returned the same answers on every input tried.
+| | Original game | This program | CPU only |
+| --- | --- | --- | --- |
+| Turning on the spot | 15.0 | 25.4 | 20.0 |
+| Door, gunfight, strafing | 14.8 | 26.0 | 20.0 |
+| Standing in a heavy view | 15.0 | 20.1 | not run |
+
+In light scenes the picture and the player's own movement go up to 30 a second.
+Enemies, doors and timers stay at the original 15.
+
+What is sent matters more than how fast one answer is. Sending single arctangents
+gained 0.7 fps at best, because the CPU waited for each. Handing over a whole wall
+gained about 4.
 
 The hack has a **Benchmark** line at the end of the main menu. It plays both demos
 with the chip and then without it, and shows fps, CPU load, memory and DSP use.
@@ -79,5 +92,7 @@ python make_wolf3d.py "your rom.sfc" "Wolfenstein Mesen.sfc" --mesen ../../build
 
 For a Super EverDrive X6, use the first file, never the Mesen one. The chip is used only
 if the card's menu loads `DSP5.BIN`; see `docs/card.md`. Otherwise the game uses the CPU.
+
+Some wall edges and textures sit about a column apart with and without the chip.
 
 The story text is restored to name the Third Reich and Hitler, as in the PC version.

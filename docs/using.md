@@ -28,14 +28,19 @@ It will:
   and a reciprocal.
 - Rotate, project, or build Mode 7 matrices for 1 to 16 items per call.
 - Return one dot product.
+- With the later commands: give the angles to both ends of a wall, the height
+  and texture position of each of its columns, and the place and size of an
+  upright sprite.
 
 It will not draw pixels, mix audio, compress data, read the SD card,
 or see WRAM. One multiply is faster on the SNES CPU at `$4202`. One
 divide is faster at `$4204`. Send a list, or do the math yourself.
 
-Wall columns in a raycaster stay on the 65816. A call per column loses
-to a short integer walk. Sprite and billboard setup is the batch:
-translate on the CPU, then `ROTATE` or `PROJECT` up to 16 points.
+A call per wall column loses to a short integer walk. `WALL` is one call
+for a whole run of columns: the chip works out each column while the SNES
+draws the one before it, so the CPU hardly waits. It still does not draw.
+For sprites and billboards use `SPRITE`, or translate on the CPU and then
+`ROTATE` or `PROJECT` up to 16 points.
 `MODE7` is for a flat floor or ceiling driven by the PPU, a band of
 scanlines at a time. It is not a substitute for a column renderer.
 
@@ -122,6 +127,10 @@ Read the two words, then stop. Keep that decision for the session.
 A later timeout also means stop sending and finish the frame on the
 CPU.
 
+After a good `IDENT`, send `CAPS` (`$0C`) once if you want `SET_VIEW`,
+`ANGLES`, `WALL`, or `SPRITE`. `$0010` or more means they are there.
+`$FFFF` means the first release: use `$00` to `$0B` only.
+
 ## Calling a command
 
 The opcode word's low byte is the command. Then the arguments, then
@@ -154,6 +163,15 @@ That is `(1, 0, 0)` dot `(2, 0, 0)` when the words are
 Angles are `0` through `65535` for one full turn. `0` is +X.
 `$4000` is 90 degrees counter-clockwise. Sine and cosine are Q1.15.
 `$0100 * $7FFF` rounds back to `$0100`.
+
+`SET_VIEW` goes first in each picture that uses `ANGLES`, `WALL`, or
+`SPRITE`. Read every column `WALL` was asked for. `SPRITE` returns one word
+when nothing is in view and four when something is, so look at the first
+word before you read on.
+
+The driver may use 16-bit loads and stores, with one RQM poll before each
+word. That is faster than byte by byte, and Mesen runs it. It has not been
+tried on a console. `snes/demo.asm` goes byte by byte.
 
 Unknown opcodes return `$FFFF` and consume nothing else. Do not send
 argument words after one.

@@ -22,10 +22,10 @@ and leaves the three files in `build/`. The last run that produced
 the hashes below also printed:
 
 ```
-image 8192 bytes, 1273 instructions
+image 8192 bytes, 1328 instructions
 ```
 
-The assembler reports 1273 as one past the highest instruction label.
+The assembler reports 1328 as one past the highest instruction label.
 The image is padded with NOPs to 2048 instructions and with zeros to
 1024 data words.
 
@@ -66,6 +66,14 @@ Covered cases:
 - RESET returns `$000B`, and a following IDENT still returns
   `$00D5`, `$0100`.
 - Opcode `$00EE` returns `$FFFF`, and a following IDENT still works.
+- CAPS returns `$0010`.
+- SET_VIEW, ANGLES, WALL, and SPRITE return the examples in
+  `docs/protocol.md`, including WALL with count 0 and a SPRITE behind the
+  eye.
+- 150 random views. ANGLES is within 2/65536 of a turn, and WALL within
+  0.02 tile and 0.05 row, of floating point. SPRITE matches an integer
+  model in Python word for word.
+- PROJECT through the stored matrix still answers after those.
 
 The 45-degree sine constant is read from the assembled data ROM in
 the test. `docs/protocol.md` records `$5A82` for the generator in
@@ -74,6 +82,26 @@ update the protocol.
 
 An edge that is not in the suite: a saturated negative reciprocal
 (`$8001`). The demo does not send that input.
+
+## Against the first program
+
+The rewrite that added `$0C` to `$10` also shortened the older commands.
+Each was run on the old and the new image with the same random and edge
+inputs, and every result word was the same. That script is not in this
+tree. Average chip instructions, including the port:
+
+| Command | Before | After |
+| --- | --- | --- |
+| SINCOS | 99 | 61 |
+| ATAN2 | 173 | 119 |
+| DISTANCE | 1795 | 335 |
+| RECIPROCAL | 540 | 100 |
+| ROTATE, a point | 163 | 76 |
+| PROJECT, a point | 2210 | 477 |
+| MODE7, a line | 790 | 144 |
+| DOT | 299 | 135 |
+
+New: ANGLES 355 for two points, WALL about 176 a column, SPRITE about 360.
 
 ## 65816 co-sim
 
@@ -207,9 +235,9 @@ in the script window. The pass record is the process exit code.
 SHA-256:
 
 ```
-c199bf2cbe07ab14ec1fc08673d8ce6e0434b67039ec3b61f6423f4e951a2bb5  dsp5.bin
+ac488d084242f0ab4c32c89d9cb5717e6d44f29843923c77519f3801ed0d9b73  dsp5.bin
 bf8d34799c19b0e50991b60ad3458ad8ab4f926ad9fba55de0515fcad15cdc9c  dsp5-demo.sfc
-3405d7dcbc9214e910d0bac873fb5e9291f1fd6267e1881818593018ccd1b0ab  dsp5-demo-mesen.sfc
+7a029095416922ad4ee2e680ae32ebce62fa632b7785b9f84bff2f87bd5d8325  dsp5-demo-mesen.sfc
 ```
 
 These are hashes of this project's output. They are not related to

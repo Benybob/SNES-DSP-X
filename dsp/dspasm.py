@@ -48,10 +48,14 @@ ALUS = {
     "xor": 0x3,
     "sub": 0x4,
     "add": 0x5,
+    "sbb": 0x6,
+    "adc": 0x7,
     "shr1": 0xB,
     "shl1": 0xC,
     "dec": 0x8,
     "inc": 0x9,
+    "not": 0xA,
+    "xchg": 0xF,
 }
 PSELECT = {"ram": 0, "idb": 1, "m": 2, "n": 3}
 BRANCHES = {
@@ -112,10 +116,23 @@ def _parse_imm(text: str, labels: dict[str, int], pc_labels: dict[str, int]) -> 
 def assemble(source: str) -> tuple[bytes, bytes, dict[str, int]]:
     """Return (program_rom, data_rom, code_labels)."""
     lines: list[tuple[int, str]] = []
+    block: list[tuple[int, str]] | None = None
+    times = 0
     for n, raw in enumerate(source.splitlines(), 1):
         raw = raw.split(";")[0].strip()
-        if raw:
-            lines.append((n, raw))
+        if raw.startswith(".rept"):
+            if block is not None:
+                raise AssembleError(f"line {n}: .rept inside .rept")
+            block, times = [], int(raw.split()[1])
+        elif raw == ".endr":
+            if block is None:
+                raise AssembleError(f"line {n}: .endr without .rept")
+            lines += block * times
+            block = None
+        elif raw:
+            (lines if block is None else block).append((n, raw))
+    if block is not None:
+        raise AssembleError(".rept without .endr")
 
     # Pass 1: labels and data, with code addresses.
     section = "prog"
@@ -168,6 +185,8 @@ def assemble(source: str) -> tuple[bytes, bytes, dict[str, int]]:
 
     prog_words = [0] * 2048
     for addr, (n, text) in enumerate(code):
+        # "." is the address of this instruction: "jnca .+2" skips the next one
+        text = re.sub(r"\.\+(\d+)$", lambda m: str(addr + int(m.group(1))), text)
         prog_words[addr] = _encode(n, text, labels, data_labels)
 
     data_pc = 0
@@ -206,6 +225,8 @@ def assemble(source: str) -> tuple[bytes, bytes, dict[str, int]]:
 
 
 def _encode(n: int, text: str, labels: dict[str, int], data_labels: dict[str, int]) -> int:
+    if "|" in text:
+        return _parallel(n, text)
     parts = text.replace(",", " ").split()
     op = parts[0].lower()
     args = [a.lower() for a in parts[1:]]
@@ -242,7 +263,7 @@ def _encode(n: int, text: str, labels: dict[str, int], data_labels: dict[str, in
     if op in BRANCHES:
         return _jp(BRANCHES[op], _parse_imm(args[0], labels, data_labels))
 
-    if op in ("or", "and", "xor", "sub", "add"):
+    if op in ("or", "and", "xor", "sub", "add", "sbb", "adc"):
         # alu <pselect-or-src>, <a|b>
         if len(args) != 2:
             raise AssembleError(f"line {n}: {op} src, acc")
@@ -256,13 +277,51 @@ def _encode(n: int, text: str, labels: dict[str, int], data_labels: dict[str, in
             raise AssembleError(f"line {n}: bad operand {psrc}")
         return _op(PSELECT["idb"], ALUS[op], asl, SRCS[psrc], 0)
 
-    if op in ("shr1", "shl1", "dec", "inc"):
+    if op in ("shr1", "shl1", "dec", "inc", "not", "xchg"):
         if args[0] not in ("a", "b"):
             raise AssembleError(f"line {n}: {op} a|b")
         asl = 0 if args[0] == "a" else 1
         return _op(0, ALUS[op], asl, 0, 0)
 
     raise AssembleError(f"line {n}: unknown {text}")
+
+
+DPL = {"dpinc": 1, "dpdec": 2, "dpclr": 3}
+
+
+def _parallel(n: int, text: str) -> int:
+    """One instruction doing an ALU step, a move and a pointer step together.
+
+    "add ram, a | mov b, k | dpinc". The ALU and the move both see the
+    registers as they were; the pointer steps last. dpinc and dpdec change
+    the low four bits of DP only. "dpx N" flips bits of its high nibble.
+    """
+    word, src, moved = 0, None, False
+    for part in (p.strip().lower() for p in text.split("|")):
+        name = part.split()[0]
+        if part in DPL:
+            word |= DPL[part] << 13
+        elif name == "dpx":
+            word |= (int(part.split()[1], 0) & 0xF) << 9
+        elif part == "rpdec":
+            word |= 1 << 8
+        elif part == "ret":
+            word |= 0x400000
+        elif name == "mov" or name in ALUS:
+            code = _encode(n, part, {}, {})
+            uses_bus = name == "mov" or (code >> 20) & 3 == PSELECT["idb"]
+            if uses_bus:
+                if src is not None and src != (code >> 4) & 0xF:
+                    raise AssembleError(f"line {n}: two different bus sources")
+                src = (code >> 4) & 0xF
+            if name == "mov":
+                moved = True
+            word |= code
+        else:
+            raise AssembleError(f"line {n}: cannot run in parallel: {part}")
+    if moved and word & 0xF == DSTS["dp"] and word & (0x3F << 9):
+        raise AssembleError(f"line {n}: DP is loaded and stepped at once")
+    return word
 
 
 def assemble_file(path: Path) -> tuple[bytes, bytes, dict[str, int]]:
