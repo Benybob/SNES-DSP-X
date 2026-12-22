@@ -171,7 +171,7 @@ Angles are `0` through `65535` for one full turn. `0` is +X.
 `$4000` is 90 degrees counter-clockwise. Sine and cosine are Q1.15.
 `$0100 * $7FFF` rounds back to `$0100`.
 
-`SET_VIEW` goes first in each picture that uses `ANGLES`, `WALL`, or
+`SET_VIEW` goes first in each frame that uses `ANGLES`, `WALL`, or
 `SPRITE`, or `BILLBOARD`. Read every column `WALL` was asked for. `SPRITE` and
 `BILLBOARD` return one word when nothing is in view. When something is, three
 more follow for `SPRITE` and six for `BILLBOARD`, so look at the first word

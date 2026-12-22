@@ -343,7 +343,7 @@ out: 0013
 ### `$0D` SET_VIEW
 
 Ten words that describe a first-person view. One result word: `$000D`.
-`ANGLES`, `WALL`, `SPRITE`, and `BILLBOARD` read it. Send it once per picture, before
+`ANGLES`, `WALL`, `SPRITE`, and `BILLBOARD` read it. Send it once per frame, before
 any of them. There is no default view, and `RESET` does not clear one.
 It is separate from the matrix and from `SET_CAMERA`.
 
