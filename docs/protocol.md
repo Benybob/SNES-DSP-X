@@ -321,25 +321,25 @@ One result word: `$FFFF`. No further argument words are consumed.
 The next word the SNES sends is a new opcode. `$00EE` is the value
 the demo uses for this check.
 
-Opcodes `$0C` to `$10` were added after the first release. `IDENT` still
+Opcodes `$0C` to `$11` were added after the first release. `IDENT` still
 returns version `$0100`, because every older command answers as before.
 Send `CAPS` to find out whether they are there.
 
 ### `$0C` CAPS
 
 No arguments. One result word: the highest opcode this program knows,
-`$0010`. The first release does not know `$0C` and returns `$FFFF`, like
+`$0011`. The first release does not know `$0C` and returns `$FFFF`, like
 any unknown opcode, so this is safe to send after a good `IDENT`.
 
 ```
 in:  000C
-out: 0010
+out: 0011
 ```
 
 ### `$0D` SET_VIEW
 
 Ten words that describe a first-person view. One result word: `$000D`.
-`ANGLES`, `WALL`, and `SPRITE` read it. Send it once per picture, before
+`ANGLES`, `WALL`, `SPRITE`, and `BILLBOARD` read it. Send it once per picture, before
 any of them. There is no default view, and `RESET` does not clear one.
 It is separate from the matrix and from `SET_CAMERA`.
 
@@ -408,6 +408,9 @@ draw it, then read the next. Read every column you asked for.
 
 ### `$10` SPRITE
 
+This one repeats the arithmetic of one game. For anything new use
+`BILLBOARD`.
+
 An upright sprite at a map point. Three words: x, y, and its width in
 texels, where 64 texels are one tile. The first result word is half its
 height in rows, Q8.8. **`0` means it is not in view, and no more words
@@ -432,6 +435,54 @@ the `centre` of `SET_VIEW`. Every step drops its fraction. That is on
 purpose: it gives the same columns as the integer math of the game this was
 written for, and that game aims with them. `ref_sprite` in
 `tests/test_host.py` is the exact arithmetic.
+
+### `$11` BILLBOARD
+
+An upright picture at a map point: any width, any height, on the floor, in
+the air, or hanging. It uses the angle, focal length, and centre of
+`SET_VIEW`, so it lines up with `WALL`. It ignores `setback` and the sine and
+cosine words. Added after `$10`, so check that `CAPS` returns `$0011` or more.
+
+| Word | Meaning |
+| --- | --- |
+| x, y | The middle of its foot on the map, in the units of `SET_VIEW`. |
+| width, height | Its size, Q8.8 tiles, up to 63. |
+| base | Its foot above the eye, signed Q8.8 tiles. With the eye half a tile up, `$FF80` stands on the floor. |
+| texels | How many texels the picture is across, 1 to 255. |
+
+The first result word is the depth. **`0` means it is not in view, and no
+more words follow.** Any other value is followed by six words:
+
+| Result | Meaning |
+| --- | --- |
+| depth | Straight ahead from the eye, Q8.8 tiles. Use it to sort and to shade. |
+| first, last | The columns to draw, already clipped to the view. |
+| position | Texture position in the first column, Q8.8 texels, unsigned. |
+| step | Texels per column, Q8.8, unsigned. |
+| top, bottom | Rows above the horizon, signed Q8.8, at most `$7FFF` either way. Not clipped. |
+
+```
+in:  0011 0A00 0800 0100 0100 FF80 0040
+out: 01FF 0023 004E 0104 0171 1666 E99A
+in:  0011 0600 0800 0100 0100 FF80 0040
+out: 0000
+```
+
+Add `step` to `position` for each column after the first. The high byte is
+the texel, and it never reaches `texels`, so the last column cannot read past
+the picture. A column is drawn when its number is at or right of the left
+edge and left of the right edge. For square texels, the step from row to row
+is `step * focal / height` of the view, which is a constant you can work out
+once.
+
+Something is not in view when it is less than 1/16 tile ahead or behind the
+eye, when it or one of its edges is 64 tiles away or more, or when no column
+falls on it. The view may have up to 127 columns on either side of its centre,
+and the focal length must be at least 16 columns.
+
+The depth can be read as soon as the chip knows the picture is in view; it
+works out the rest meanwhile. The edges are within 0.02 column of the exact
+place, and the texture within one texel or one column, whichever is more.
 
 ## What was left out
 

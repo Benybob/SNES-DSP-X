@@ -112,11 +112,12 @@ The opcode is the low byte of the first word. The high byte is ignored. Send the
 | `$09` | MODE7 | first scanline, count | count times A, B, C, D |
 | `$0A` | DOT | six Q8.8 words as three adjacent pairs | 1 Q8.8 |
 | `$0B` | RESET | none | `$000B` |
-| `$0C` | CAPS | none | `$0010`. An older DSP-5 returns `$FFFF`. |
+| `$0C` | CAPS | none | The highest opcode, `$0011` now. The first DSP-5 returns `$FFFF`. |
 | `$0D` | SET_VIEW | 10 words, see `docs/protocol.md` | `$000D` |
 | `$0E` | ANGLES | x1, y1, x2, y2 | 2 angles from the view |
 | `$0F` | WALL | angle, distance, offset, first column, count | count pairs: texture position, half height |
 | `$10` | SPRITE | x, y, width in texels | half height; if not 0, then first column, last column, step |
+| `$11` | BILLBOARD | x, y, width, height, base, texels across | depth; if not 0, then first column, last column, texture position, step, top, bottom |
 
 Angles run from 0 to 65535 for one full turn. 0 is +X. The angle increases counter-clockwise. Q8.8 `$0100` is +1. Stay near -8 to +8 on both factors of a product. `ROTATE`, `PROJECT`, and `MODE7` take a count of 1 to 16. A count above 16 is not clamped, so do not send one. `PROJECT` does not subtract camera X, Y, or Z. Subtract on the CPU, or fold the translation into the matrix. An unknown opcode returns one word, `$FFFF`, and consumes nothing else.
 

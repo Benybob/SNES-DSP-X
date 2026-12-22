@@ -83,11 +83,12 @@ Opcode is the low byte. The high byte is ignored. Each command has a fixed argum
 | `$09` | MODE7 | first scanline, count | count groups of A,B,C,D |
 | `$0A` | DOT | six Q8.8 words | 1 Q8.8 word |
 | `$0B` | RESET | none | `$000B` |
-| `$0C` | CAPS | none | `$0010`. An older DSP-5 returns `$FFFF`. |
+| `$0C` | CAPS | none | The highest opcode, `$0011` now. The first DSP-5 returns `$FFFF`. |
 | `$0D` | SET_VIEW | 10 words, see `docs/protocol.md` | `$000D` |
 | `$0E` | ANGLES | x1, y1, x2, y2 | 2 angles from the view |
 | `$0F` | WALL | angle, distance, offset, first column, count | count pairs: texture position, half height |
 | `$10` | SPRITE | x, y, width in texels | half height; if not 0, then first column, last column, step |
+| `$11` | BILLBOARD | x, y, width, height, base, texels across | depth; if not 0, then first column, last column, texture position, step, top, bottom |
 | other |  | none | `$FFFF` only. The next word is a new opcode. |
 
 `ROTATE`, `PROJECT`, and `MODE7` want a count of 1 to 16. Zero returns no result words (`MODE7` still consumes the scanline). Above 16 is not clamped. Do not send it.

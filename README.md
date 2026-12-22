@@ -43,13 +43,14 @@ and Mode 7 A/B/C/D are Q8.8, the same fraction the PPU uses.
 | `$0A` | DOT | One Q8.8 dot product |
 | `$0B` | RESET | Restores the power-on matrix and camera |
 | `$0C` | CAPS | Highest opcode this program knows |
-| `$0D` | SET_VIEW | Stores a first-person view for the next three |
+| `$0D` | SET_VIEW | Stores a first-person view for the next four |
 | `$0E` | ANGLES | Angles from the view to both ends of a wall |
 | `$0F` | WALL | Texture position and height for each column of a wall |
-| `$10` | SPRITE | Size and columns of an upright sprite on the map |
+| `$10` | SPRITE | Size and columns of an upright sprite, in Wolfenstein's integer math |
+| `$11` | BILLBOARD | The same for a picture of any size at any height: use this one in new work |
 
-`$0C` to `$10` came later. The version word is still `$0100`; `CAPS` tells
-the two programs apart.
+`$0C` to `$11` came later. The version word is still `$0100`; `CAPS` tells
+the programs apart.
 
 Any other opcode returns one word, `$FFFF`, and does not consume
 arguments. `docs/protocol.md` is the contract, including the examples
@@ -146,7 +147,7 @@ That command runs the host suite, the co-sim, and the launch-menu test, then wri
 
 | File | Size | Role |
 | --- | --- | --- |
-| `build/dsp5.bin` | 8192 | Program image. 1328 instructions are used; the rest is NOP padding. |
+| `build/dsp5.bin` | 8192 | Program image. 1725 instructions are used; the rest is NOP padding. |
 | `build/dsp5-demo.sfc` | 32768 | LoROM the EverDrive menu can list. |
 | `build/dsp5-demo-mesen.sfc` | 40960 | The same ROM with `dsp5.bin` appended for Mesen. |
 

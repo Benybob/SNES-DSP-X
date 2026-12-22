@@ -22,10 +22,10 @@ and leaves the three files in `build/`. The last run that produced
 the hashes below also printed:
 
 ```
-image 8192 bytes, 1328 instructions
+image 8192 bytes, 1725 instructions
 ```
 
-The assembler reports 1328 as one past the highest instruction label.
+The assembler reports 1725 as one past the highest instruction label.
 The image is padded with NOPs to 2048 instructions and with zeros to
 1024 data words.
 
@@ -66,13 +66,16 @@ Covered cases:
 - RESET returns `$000B`, and a following IDENT still returns
   `$00D5`, `$0100`.
 - Opcode `$00EE` returns `$FFFF`, and a following IDENT still works.
-- CAPS returns `$0010`.
-- SET_VIEW, ANGLES, WALL, and SPRITE return the examples in
+- CAPS returns `$0011`.
+- SET_VIEW, ANGLES, WALL, SPRITE, and BILLBOARD return the examples in
   `docs/protocol.md`, including WALL with count 0 and a SPRITE behind the
   eye.
 - 150 random views. ANGLES is within 2/65536 of a turn, and WALL within
   0.02 tile and 0.05 row, of floating point. SPRITE matches an integer
   model in Python word for word.
+- BILLBOARD in 250 random views, 64 to 224 columns wide, against floating
+  point: edges within 0.02 column, texture within one texel or column, rows
+  within 0.15, and never a texel past the edge of the picture.
 - PROJECT through the stored matrix still answers after those.
 
 The 45-degree sine constant is read from the assembled data ROM in
@@ -102,6 +105,12 @@ tree. Average chip instructions, including the port:
 | DOT | 299 | 135 |
 
 New: ANGLES 355 for two points, WALL about 176 a column, SPRITE about 360.
+
+BILLBOARD came after that. It takes about 1,220 in view and 200 when not. The
+older commands were compared again with the image before it: the same words, in
+the same number of instructions. A test ROM, not in this tree, sent 400
+BILLBOARD commands from the 65816 in Mesen 2.1.1, and all results matched the
+host model.
 
 ## 65816 co-sim
 
@@ -235,9 +244,9 @@ in the script window. The pass record is the process exit code.
 SHA-256:
 
 ```
-ac488d084242f0ab4c32c89d9cb5717e6d44f29843923c77519f3801ed0d9b73  dsp5.bin
+b7b092300cf0c86be18bd327d2a21c6b04a8955c367351bc92faab6d52338d9b  dsp5.bin
 bf8d34799c19b0e50991b60ad3458ad8ab4f926ad9fba55de0515fcad15cdc9c  dsp5-demo.sfc
-7a029095416922ad4ee2e680ae32ebce62fa632b7785b9f84bff2f87bd5d8325  dsp5-demo-mesen.sfc
+5001896d39b9c27a7c5872ecb5f6440a9a1ff3577386577a6a7861fc9d3d0490  dsp5-demo-mesen.sfc
 ```
 
 These are hashes of this project's output. They are not related to
