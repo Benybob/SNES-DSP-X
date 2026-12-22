@@ -6,6 +6,7 @@ is checked against the values in docs/protocol.md.
 
 from __future__ import annotations
 
+import math
 import random
 import sys
 from pathlib import Path
@@ -142,6 +143,119 @@ def project_and_batch_tests(host, ordered) -> None:
     check(host, ordered, "MODE7 16 lines", 0x0009, [112, 16], expected)
 
 
+FOCAL, CENTRE, HEIGHT = 22682, 14451, 22936  # Q8.8: 88.6 columns, column 56.45, 89.6 rows
+COLUMNS, SETBACK = 112, 64
+
+
+def ref_sprite(dx: int, dy: int, sine: int, cosine: int, width: int) -> list[int]:
+    """SPRITE from docs/protocol.md. Steps drop their fraction, towards zero."""
+
+    def mul(value: int, fraction: int) -> int:
+        size = abs(value * fraction) >> 15
+        return size if (value < 0) == (fraction < 0) else -size
+
+    def half_height(depth: int) -> int:
+        return min(0x7FFF, (HEIGHT << 7) // depth)
+
+    depth = mul(dx, cosine) + mul(dy, sine)
+    if depth < 0:
+        return [0]
+    depth = min(depth, 0x1FFF)
+    right = mul(dx, sine) - mul(dy, cosine)
+    if abs(right) >= depth + (depth >> 1):
+        return [0]
+    off = (2 * half_height(max(depth, 1)) * abs(right)) >> 8  # Q8.8 columns; the last step rounds down
+    centre = COLUMNS // 2 + (-off >> 8 if right < 0 else off >> 8)
+    half = half_height(max(depth - SETBACK, 1))
+    wide = (width * half) >> 13
+    if wide == 0:
+        return [0]
+    first = centre - (wide >> 1)
+    last = first + wide - 1
+    if first >= COLUMNS or last < 0:
+        return [0]
+    return [half, first & 0xFFFF, last & 0xFFFF, (width << 8) // wide]
+
+
+def view_tests(host, ordered) -> None:
+    """SET_VIEW, ANGLES, WALL, and SPRITE."""
+    check(host, ordered, "CAPS", 0x000C, [], [0x0010])
+    view = [0x0800, 0x0800, 0, FOCAL, CENTRE, HEIGHT, SETBACK, COLUMNS, 0, 0x7FFF]
+    check(host, ordered, "SET_VIEW", 0x000D, view, [0x000D])
+    check(host, ordered, "ANGLES ahead and left", 0x000E, [0x0A00, 0x0800, 0x0800, 0x0600], [0x0000, 0x4000])
+    check(
+        host, ordered, "WALL 4 columns", 0x000F, [0, 0x0200, 0x0800, 54, 4],
+        [0x2030, 0x1663, 0x2020, 0x1663, 0x2000, 0x1663, 0x1FF0, 0x1663],
+    )
+    check(host, ordered, "WALL count 0", 0x000F, [0, 0x0200, 0x0800, 54, 0], [])
+    check(host, ordered, "SPRITE ahead", 0x0010, [0x0A00, 0x0800, 32], [0x19A7, 0x002C, 0x0044, 0x0147])
+    check(host, ordered, "SPRITE behind", 0x0010, [0x0600, 0x0800, 32], [0])
+    check(host, ordered, "IDENT after SPRITE", 0x0000, [], [0x00D5, 0x0100])
+
+    rng = random.Random(16)
+    turn = 2 * math.pi / 65536
+    angle_error = texture_error = height_error = 0.0
+    seen = 0
+    for _ in range(150):
+        px, py = rng.randint(0x0100, 0x3F00), rng.randint(0x0100, 0x3F00)
+        facing = rng.randrange(65536)
+        # SPRITE's own pair, in steps of 1/256 as a caller with a coarse table has it.
+        sine, cosine = (max(-255, min(255, round(256 * f(facing * turn)))) << 7 for f in (math.sin, math.cos))
+        view = [px, py, facing, FOCAL, CENTRE, HEIGHT, SETBACK, COLUMNS, sine & 0xFFFF, cosine & 0xFFFF]
+        assert host.command(0x000D, view, 1) == [0x000D]
+
+        points = [rng.randrange(0x4000) for _ in range(4)]
+        for got, x, y in zip(host.command(0x000E, points, 2), points[::2], points[1::2], strict=True):
+            if (x, y) != (px, py):
+                want = math.atan2(py - y, x - px) / turn - facing
+                angle_error = max(angle_error, abs((got - want + 32768) % 65536 - 32768))
+
+        # A wall that is in front of every column asked for.
+        tilt = rng.randint(-0x2800, 0x2800)
+        distance, offset = rng.randint(0x0060, 0x1000), rng.randrange(0x1000)
+        mirror = rng.choice((1, -1))
+        first = rng.randint(0, COLUMNS - 1)
+        count = rng.randint(1, COLUMNS - first)
+        args = [tilt & 0xFFFF, (distance * mirror) & 0xFFFF, offset, first, count]
+        got = host.command(0x000F, args, 2 * count)
+        focal = FOCAL / 256
+        for column in range(count):
+            x = CENTRE / 256 - first - column
+            forward = focal * math.cos(tilt * turn) - x * math.sin(tilt * turn)
+            if forward < 0.05 * focal:
+                continue
+            across = focal * math.sin(tilt * turn) + x * math.cos(tilt * turn)
+            position = (offset + mirror * distance * across / forward) / 256
+            depth = distance / 256 * focal / forward
+            if 0 <= position < 32 and depth < 20:
+                texture_error = max(texture_error, abs(got[2 * column] / 1024 - position))
+            if HEIGHT / 512 / depth < 127:
+                height_error = max(height_error, abs(got[2 * column + 1] / 256 - HEIGHT / 512 / depth))
+
+        for _ in range(4):
+            ahead, aside = rng.uniform(-1, 14), rng.uniform(-1.6, 1.6)
+            aside *= ahead
+            a = facing * turn
+            x = int(px + 256 * (ahead * math.cos(a) + aside * math.sin(a)))
+            y = int(py - 256 * (ahead * math.sin(a) - aside * math.cos(a)))
+            if not (0 <= x < 0x4000 and 0 <= y < 0x4000):
+                continue
+            width = rng.choice((8, 20, 33, 64))
+            want = ref_sprite(x - px, py - y, sine, cosine, width)
+            got_sprite = host.command(0x0010, [x, y, width], len(want))
+            if got_sprite != want:
+                raise AssertionError(f"SPRITE {x:04X},{y:04X} width {width}: {got_sprite} expected {want}")
+            seen += len(want) > 1
+    assert angle_error <= 2, angle_error
+    assert texture_error <= 0.02, texture_error
+    assert height_error <= 0.05, height_error
+    assert seen >= 100, seen
+    print(f"  ok  ANGLES random, within {angle_error:.1f}/65536 of a turn")
+    print(f"  ok  WALL random, within {texture_error:.3f} tile and {height_error:.3f} row")
+    print(f"  ok  SPRITE random, {seen} in view, all exact")
+    check(host, ordered, "IDENT after the view tests", 0x0000, [], [0x00D5, 0x0100])
+
+
 def main() -> None:
     host, ordered, program, data = load()
     assert len(program) == 6144
@@ -237,6 +351,9 @@ def main() -> None:
         [1, 0x0100, 0x0000, 0x0400],
         [0x0080, 0x0000],
     )
+    view_tests(host, ordered)
+    # The view has its own memory. The matrix that doubles X is still there.
+    check(host, ordered, "PROJECT after the view tests", 0x0008, [1, 0x0100, 0x0000, 0x0400], [0x0080, 0x0000])
     print("all host tests passed")
 
 

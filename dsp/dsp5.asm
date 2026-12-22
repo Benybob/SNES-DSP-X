@@ -1,17 +1,19 @@
 ; DSP-5 firmware for the NEC uPD77C25 on the Super EverDrive X6.
 ; 2048 instructions, 1024 data words, 256 words of RAM. The host port is
-; 16-bit, low byte first. trb stays 0 so "or trb, a" refreshes flags
-; without changing the accumulator.
+; 16-bit, low byte first.
+;
+; "add ram, a | mov b, k | dpinc" is one instruction: the ALU and the move see
+; the registers as they were, and the pointer steps last. ".+2" is the address
+; two instructions on. TRB is 0 when a command starts.
 ;
 ; RAM
-;   00 command
-;   01 general / x sign / sqrt mid
-;   02..03 mul inputs, sincos outputs
-;   04..0F division and square scratch
+;   00..09 view: sprite depth offset, columns, sine and cosine for sprites,
+;          sine, cosine, half of columns, half the height << 8 (two words)
 ;   10..18 matrix, row-major Q8.8
 ;   19..1E camera x, y, z, angle, scale, pitch
-;   20..21 saved sin, cos
-;   22..3F routine scratch
+;   20..3F scratch of the numbered commands $03 to $0A
+;   40..47 view x, y, angle, focal length, centre column, wall height scale
+;   48..7F scratch of ANGLES and WALL
 
 .prog
 
@@ -19,70 +21,72 @@ reset:
     call init_state
 
 main:
+    ld 0x0000, trb
     call read_word
     ld 0x00FF, tr
     and tr, a
-    ld 0x0000, dp
-    mov a, ram
-    ld 0x0000, tr
-    sub tr, a
-    jza cmd_ident
-    ld 0x0000, dp
-    mov ram, a
-    ld 0x0001, tr
-    sub tr, a
-    jza cmd_matrix
-    ld 0x0000, dp
-    mov ram, a
-    ld 0x0002, tr
-    sub tr, a
-    jza cmd_camera
-    ld 0x0000, dp
-    mov ram, a
-    ld 0x0003, tr
-    sub tr, a
-    jza cmd_sincos
-    ld 0x0000, dp
-    mov ram, a
-    ld 0x0004, tr
-    sub tr, a
-    jza cmd_atan
-    ld 0x0000, dp
-    mov ram, a
-    ld 0x0005, tr
-    sub tr, a
-    jza cmd_dist
-    ld 0x0000, dp
-    mov ram, a
-    ld 0x0006, tr
-    sub tr, a
-    jza cmd_recip
-    ld 0x0000, dp
-    mov ram, a
-    ld 0x0007, tr
-    sub tr, a
-    jza cmd_rotate
-    ld 0x0000, dp
-    mov ram, a
-    ld 0x0008, tr
-    sub tr, a
-    jza cmd_project
-    ld 0x0000, dp
-    mov ram, a
-    ld 0x0009, tr
-    sub tr, a
-    jza cmd_mode7
-    ld 0x0000, dp
-    mov ram, a
-    ld 0x000A, tr
-    sub tr, a
-    jza cmd_dot
-    ld 0x0000, dp
-    mov ram, a
-    ld 0x000B, tr
-    sub tr, a
-    jza cmd_reset
+    shr1 a                  ; a tree on the opcode bits, low bit first
+    jca m_1
+    shr1 a
+    jca m_10
+    shr1 a
+    jca m_100
+    shr1 a
+    jca m_1000
+    jza cmd_ident           ; 00
+    dec a
+    jza cmd_sprite          ; 10
+    jmp cmd_unknown
+m_1000:
+    jza cmd_project         ; 08
+    jmp cmd_unknown
+m_100:
+    shr1 a
+    jnza cmd_unknown
+    jca cmd_caps            ; 0C
+    jmp cmd_atan            ; 04
+m_10:
+    shr1 a
+    jca m_110
+    shr1 a
+    jnza cmd_unknown
+    jca cmd_dot             ; 0A
+    jmp cmd_camera          ; 02
+m_110:
+    shr1 a
+    jnza cmd_unknown
+    jca cmd_angles          ; 0E
+    jmp cmd_recip           ; 06
+m_1:
+    shr1 a
+    jca m_11
+    shr1 a
+    jca m_101
+    shr1 a
+    jnza cmd_unknown
+    jca cmd_mode7           ; 09
+    jmp cmd_matrix          ; 01
+m_101:
+    shr1 a
+    jnza cmd_unknown
+    jca cmd_view            ; 0D
+    jmp cmd_dist            ; 05
+m_11:
+    shr1 a
+    jca m_111
+    shr1 a
+    jnza cmd_unknown
+    jca cmd_reset           ; 0B
+    jmp cmd_sincos          ; 03
+m_111:
+    shr1 a
+    jnza cmd_unknown
+    jca cmd_wall            ; 0F
+    jmp cmd_rotate          ; 07
+
+cmd_unknown:
     ld 0xFFFF, a
+reply:
     call write_word
     jmp main
 
@@ -90,31 +94,23 @@ main:
 
 read_word:
     mov drq, none
-rw_spin:
-    jrqm rw_spin
-    mov dr, a
-    ret
+    jrqm .+0
+    mov dr, a | ret
 
 write_word:
     mov a, drq
-ww_spin:
-    jrqm ww_spin
+    jrqm .+0
     ret
 
-; DP selects the word. Preserved.
+; Read a word into RAM and step DP inside its row of 16.
 read_dp:
-    call read_word
-    mov a, ram
-    ret
+    mov drq, none
+    jrqm .+0
+    mov dr, ram | dpinc | ret
 
-write_dp:
-    mov ram, a
-    call write_word
-    ret
-
-; A = abs(A). 0x8000 becomes 0x7FFF.
+; A = abs(A). 0x8000 becomes 0x7FFF. Uses TR.
 abs_a:
-    or trb, a
+    or a, a
     jnsa0 abs_pos
     mov a, tr
     ld 0x0000, a
@@ -127,1344 +123,657 @@ abs_pos:
 ; ---- state ---------------------------------------------------------------
 
 init_state:
-    ld 0x0000, trb
-    ld 0x0000, b
     ld 0x0010, dp
     ld 0x0100, a
-    mov a, ram
-    ld 0x0011, dp
-    ld 0x0000, a
-    mov a, ram
-    ld 0x0012, dp
-    ld 0x0000, a
-    mov a, ram
-    ld 0x0013, dp
-    ld 0x0000, a
-    mov a, ram
-    ld 0x0014, dp
-    ld 0x0100, a
-    mov a, ram
-    ld 0x0015, dp
-    ld 0x0000, a
-    mov a, ram
-    ld 0x0016, dp
-    ld 0x0000, a
-    mov a, ram
-    ld 0x0017, dp
-    ld 0x0000, a
-    mov a, ram
-    ld 0x0018, dp
-    ld 0x0100, a
-    mov a, ram
-    ld 0x0019, dp
-    ld 0x0000, a
-    mov a, ram
-    ld 0x001A, dp
-    ld 0x0000, a
-    mov a, ram
-    ld 0x001B, dp
-    ld 0x0000, a
-    mov a, ram
-    ld 0x001C, dp
-    ld 0x0000, a
-    mov a, ram
-    ld 0x001D, dp
-    ld 0x0100, a
-    mov a, ram
-    ld 0x001E, dp
-    ld 0x0000, a
-    mov a, ram
-    ret
+    ld 0x0000, b
+    mov a, ram | dpinc      ; identity matrix
+    .rept 3
+    mov b, ram | dpinc
+    .endr
+    mov a, ram | dpinc
+    .rept 3
+    mov b, ram | dpinc
+    .endr
+    mov a, ram | dpinc
+    .rept 4
+    mov b, ram | dpinc      ; camera x, y, z, angle
+    .endr
+    mov a, ram | dpinc      ; scale 1.0
+    mov b, ram | ret        ; pitch
 
 cmd_reset:
     call init_state
     ld 0x000B, a
-    call write_word
-    jmp main
+    jmp reply
 
 cmd_ident:
     ld 0x00D5, a
     call write_word
     ld 0x0100, a
-    call write_word
-    jmp main
+    jmp reply
+
+cmd_caps:
+    ld 0x0010, a            ; the highest opcode this program knows
+    jmp reply
 
 cmd_matrix:
     ld 0x0010, dp
+    .rept 9
     call read_dp
-    ld 0x0011, dp
-    call read_dp
-    ld 0x0012, dp
-    call read_dp
-    ld 0x0013, dp
-    call read_dp
-    ld 0x0014, dp
-    call read_dp
-    ld 0x0015, dp
-    call read_dp
-    ld 0x0016, dp
-    call read_dp
-    ld 0x0017, dp
-    call read_dp
-    ld 0x0018, dp
-    call read_dp
+    .endr
     ld 0x0001, a
-    call write_word
-    jmp main
+    jmp reply
 
 cmd_camera:
     ld 0x0019, dp
+    .rept 6
     call read_dp
-    ld 0x001A, dp
-    call read_dp
-    ld 0x001B, dp
-    call read_dp
-    ld 0x001C, dp
-    call read_dp
-    ld 0x001D, dp
-    call read_dp
-    ld 0x001E, dp
-    call read_dp
+    .endr
     ld 0x0002, a
-    call write_word
-    jmp main
+    jmp reply
 
-; ---- multiply ------------------------------------------------------------
-; $02 and $03 are the factors. Q8.8 * Q1.15, rounded, comes back in A.
-; $20/$21/$22 and above are left alone. B is left alone.
+; ---- arithmetic ----------------------------------------------------------
 
-mul_q115:
-    ld 0x0002, dp
-    mov ram, a
-    mov a, k
-    ld 0x0003, dp
-    mov ram, a
-    mov a, l
+; K * L with one of them Q1.15, rounded, in A. TRB must be 0. Uses B.
+q115:
     ld 0x0000, a
     or m, a
-    ld 0x000D, dp
-    mov a, ram
-    ld 0x0000, a
-    or n, a
-    or trb, a
-    jnsa0 mq_no
-    ld 0x000D, dp
-    mov ram, a
-    inc a
-    ret
-mq_no:
-    ld 0x000D, dp
-    mov ram, a
-    ret
+    ld 0x0000, b
+    or n, b
+    shl1 b
+    adc trb, a | ret
 
-; Q8.8 * Q8.8 -> Q8.8 in A. Factors in $02 and $03.
-mul_q88:
-    ld 0x0002, dp
-    mov ram, a
-    mov a, k
-    ld 0x0003, dp
-    mov ram, a
-    mov a, l
+; K * L, Q8.8 each, in A as Q8.8, truncated. Uses B.
+q88:
     ld 0x0000, a
     or m, a
-    ld 0x000D, dp
-    mov a, ram
-    ld 0x0000, a
-    or n, a
-    ld 0x000E, dp
-    mov a, ram
-    ld 0x7FFF, tr
-    and tr, a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    ld 0x000B, dp
-    mov a, ram
-    ld 0x000E, dp
-    mov ram, a
-    or trb, a
-    jnsa0 mq88_lo
-    ld 0x000B, dp
-    mov ram, a
-    ld 0x0040, tr
-    or tr, a
-    ld 0x000B, dp
-    mov a, ram
-mq88_lo:
-    or trb, b
-    ld 0x000D, dp
-    mov ram, a
+    ld 0x0000, b
+    or n, b
+    .rept 7
+    shl1 b
     shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    ld 0x000B, dp
-    mov ram, tr
-    or tr, a
+    .endr
     ret
 
-; Integer square of $01. Hi in $0C, lo in $0F. mid is 0..32767.
-square_mid:
-    ld 0x0001, dp
-    mov ram, a
-    mov a, k
-    mov a, l
-    ld 0x0000, a
-    or m, a
-    ld 0x000D, dp
-    mov a, ram
-    ld 0x0000, a
-    or n, a
-    ld 0x000E, dp
-    mov a, ram
-    ld 0x7FFF, tr
-    and tr, a
-    shr1 a
-    ld 0x000F, dp
-    mov a, ram
-    ld 0x000E, dp
-    mov ram, a
-    or trb, a
-    jnsa0 sq_nlo
-    ld 0x000F, dp
-    mov ram, a
-    ld 0x4000, tr
-    or tr, a
-    ld 0x000F, dp
-    mov a, ram
-sq_nlo:
-    ld 0x000D, dp
-    mov ram, a
-    ld 0x0001, tr
-    and tr, a
-    or trb, b
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    ld 0x000F, dp
-    mov ram, tr
-    or tr, a
-    ld 0x000F, dp
-    mov a, ram
-    ld 0x000D, dp
-    mov ram, a
-    shr1 a
-    ld 0x000C, dp
-    mov a, ram
-    ret
-
-; ---- division ------------------------------------------------------------
-; Unsigned ($07:$08) / $06. Quotient in A.
-; $0A = 1 and A = 0xFFFF when the quotient does not fit in 16 bits.
-
-udiv:
-    ld 0x0006, dp
-    mov ram, a
-    or trb, a
-    jza udiv_sat
-    ld 0x0007, dp
-    mov ram, a
-    ld 0x0006, dp
-    mov ram, tr
+; Unsigned A:B / TR, TR below 0x8000. Quotient in A, 0xFFFF if it does not fit.
+; Each borrow goes from A's carry into B through shl1, so B ends up holding the
+; quotient inverted.
+div:
     sub tr, a
-    jnca udiv_sat
-    ld 0x0000, a
-    ld 0x000A, dp
-    mov a, ram
-    ld 0x0000, a
-    ld 0x0004, dp
-    mov a, ram
-    ld 0x0007, dp
-    mov ram, a
-    ld 0x0005, dp
-    mov a, ram
-    ld 0x0010, a
-    ld 0x0009, dp
-    mov a, ram
-udiv_loop:
-    ld 0x0008, dp
-    mov ram, a
-    or trb, a
-    jnsa0 udiv_b0
-    ld 0x0001, a
-    jmp udiv_bit
-udiv_b0:
-    ld 0x0000, a
-udiv_bit:
-    ld 0x000F, dp
-    mov a, ram
-    or trb, b
-    ld 0x0008, dp
-    mov ram, a
+    jnca div_sat
+    add tr, a
+    .rept 16
+    shl1 b
     shl1 a
-    mov a, ram
-    ld 0x0005, dp
-    mov ram, a
-    or trb, a
-    jnsa0 udiv_t0
-    ld 0x0001, a
-    jmp udiv_top
-udiv_t0:
-    ld 0x0000, a
-udiv_top:
-    ld 0x000C, dp
-    mov a, ram
-    or trb, b
-    ld 0x0005, dp
-    mov ram, a
-    shl1 a
-    ld 0x000F, dp
-    mov ram, tr
-    or tr, a
-    ld 0x0005, dp
-    mov a, ram
-    ld 0x000C, dp
-    mov ram, a
-    or trb, a
-    jnza udiv_sub
-    ld 0x0005, dp
-    mov ram, a
-    ld 0x0006, dp
-    mov ram, tr
     sub tr, a
-    jca udiv_nosub
-udiv_sub:
-    ld 0x0005, dp
-    mov ram, a
-    ld 0x0006, dp
-    mov ram, tr
-    sub tr, a
-    ld 0x0005, dp
-    mov a, ram
-    or trb, b
-    ld 0x0004, dp
-    mov ram, a
-    shl1 a
-    ld 0x0001, tr
-    or tr, a
-    mov a, ram
-    jmp udiv_next
-udiv_nosub:
-    or trb, b
-    ld 0x0004, dp
-    mov ram, a
-    shl1 a
-    mov a, ram
-udiv_next:
-    ld 0x0009, dp
-    mov ram, a
-    dec a
-    mov a, ram
-    jnza udiv_loop
-    ld 0x0004, dp
-    mov ram, a
-    ret
-udiv_sat:
-    ld 0x0001, a
-    ld 0x000A, dp
-    mov a, ram
+    jnca .+2
+    add tr, a
+    .endr
+    shl1 b
+    not b
+    mov b, a | ret
+div_sat:
     ld 0xFFFF, a
     ret
 
 ; ---- sine / cosine -------------------------------------------------------
-; Angle in $01. Sin in $02, cos in $03. Full circle is 65536.
+; Angle in A. Sine in $20, cosine in $21. Full circle is 65536.
+; The sine table starts at data word 0, so an index is an address.
 
 sincos:
-    ld 0x0001, dp
-    mov ram, a
+    mov a, b
     ld 0x3FFF, tr
     and tr, a
-    jza sincos_axis
-    ld 0x0001, dp
-    mov ram, a
-    ld 0x3FFF, tr
-    and tr, a
+    jza sc_axis
+    .rept 6
     shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    ld 0x000F, dp
-    mov a, ram
-    ld 0x0001, dp
-    mov ram, a
-    ld 0x4000, tr
-    sub tr, a
-    jca sc_q0
-    ld 0x0001, dp
-    mov ram, a
-    ld 0x8000, tr
-    sub tr, a
-    jca sc_q1
-    ld 0x0001, dp
-    mov ram, a
-    ld 0xC000, tr
-    sub tr, a
-    jca sc_q2
-    jmp sc_q3
-
-sincos_axis:
-    ld 0x0001, dp
-    mov ram, a
-    or trb, a
-    jza ax0
-    ld 0x4000, tr
-    sub tr, a
-    jza ax90
-    ld 0x0001, dp
-    mov ram, a
-    ld 0x8000, tr
-    sub tr, a
-    jza ax180
-    jmp ax270
-ax0:
-    ld 0x0000, a
-    ld 0x0002, dp
-    mov a, ram
-    ld 0x7FFF, a
-    ld 0x0003, dp
-    mov a, ram
-    ret
-ax90:
-    ld 0x7FFF, a
-    ld 0x0002, dp
-    mov a, ram
-    ld 0x0000, a
-    ld 0x0003, dp
-    mov a, ram
-    ret
-ax180:
-    ld 0x0000, a
-    ld 0x0002, dp
-    mov a, ram
-    ld 0x8000, a
-    ld 0x0003, dp
-    mov a, ram
-    ret
-ax270:
-    ld 0x8000, a
-    ld 0x0002, dp
-    mov a, ram
-    ld 0x0000, a
-    ld 0x0003, dp
-    mov a, ram
-    ret
-
-; idx in $0F. tab[idx] via RP.
-tab_idx:
-    ld sine, a
-    ld 0x000F, dp
-    mov ram, tr
-    add tr, a
+    .endr
     mov a, rp
-    mov rom, a
-    ret
-
-tab_mirror:
+    mov a, tr
+    mov rom, k              ; the table going up
     ld 0x0100, a
-    ld 0x000F, dp
-    mov ram, tr
     sub tr, a
-    ld sine, tr
-    add tr, a
     mov a, rp
-    mov rom, a
-    ret
-
-sc_q0:
-    call tab_idx
-    ld 0x0002, dp
-    mov a, ram
-    call tab_mirror
-    ld 0x0003, dp
-    mov a, ram
-    ret
-sc_q1:
-    call tab_mirror
-    ld 0x0002, dp
-    mov a, ram
-    call tab_idx
-    mov a, tr
-    ld 0x0000, a
-    sub tr, a
-    ld 0x0003, dp
-    mov a, ram
-    ret
+    mov rom, l              ; and coming down
+    ld 0x0020, dp
+    mov b, a
+    shl1 a                  ; carry = lower half, sign = odd quarter
+    jsa0 sc_odd
+    jca sc_q2
+    mov k, ram | dpinc
+    mov l, ram | ret
 sc_q2:
-    call tab_idx
-    mov a, tr
     ld 0x0000, a
-    sub tr, a
-    ld 0x0002, dp
-    mov a, ram
-    call tab_mirror
-    mov a, tr
+    sub k, a
+    mov a, ram | dpinc
     ld 0x0000, a
-    sub tr, a
-    ld 0x0003, dp
-    mov a, ram
-    ret
+    sub l, a
+    mov a, ram | ret
+sc_odd:
+    jca sc_q3
+    mov l, ram | dpinc
+    ld 0x0000, a
+    sub k, a
+    mov a, ram | ret
 sc_q3:
-    call tab_mirror
-    mov a, tr
     ld 0x0000, a
-    sub tr, a
-    ld 0x0002, dp
-    mov a, ram
-    call tab_idx
-    ld 0x0003, dp
-    mov a, ram
-    ret
+    sub l, a
+    mov a, ram | dpinc
+    mov k, ram | ret
+sc_axis:                    ; the four axes are exact
+    ld 0x0020, dp
+    ld 0x0000, tr
+    mov b, a
+    shl1 a
+    jsa0 ax_odd
+    ld 0x7FFF, a
+    jnca ax_even
+    ld 0x8000, a
+ax_even:
+    mov tr, ram | dpinc
+    mov a, ram | ret
+ax_odd:
+    ld 0x7FFF, a
+    jnca ax_o1
+    ld 0x8000, a
+ax_o1:
+    mov a, ram | dpinc
+    mov tr, ram | ret
 
 cmd_sincos:
-    ld 0x0001, dp
-    call read_dp
+    call read_word
     call sincos
-    ld 0x0002, dp
-    call write_dp
-    ld 0x0003, dp
-    call write_dp
-    jmp main
+    ld 0x0020, dp
+    mov ram, a
+    call write_word
+    ld 0x0021, dp
+    mov ram, a
+    jmp reply
+
+; Sine of A in A, interpolated between table words. Uses B, TR, TRB, K, L.
+sinf:
+    mov a, trb
+    ld 0x3FFF, tr
+    and tr, a
+    mov a, tr
+    mov trb, a
+    shl1 a
+    mov tr, a
+    jnsa0 sf_up
+    ld 0x4000, a
+    sub tr, a
+    mov a, tr
+sf_up:
+    ld 0x003F, b
+    and tr, b
+    xchg b
+    add b, b
+    mov b, l                ; the low 6 bits as a fraction
+    .rept 6
+    shr1 a
+    .endr
+    inc a
+    mov a, rp
+    mov rom, a | rpdec
+    sub rom, a | mov rom, tr
+    mov a, k
+    mov tr, a
+    add m, a
+    mov a, tr
+    mov trb, a
+    or a, a
+    ld 0x0000, a
+    jsa0 sf_neg
+    mov tr, a | ret
+sf_neg:
+    sub tr, a | ret
 
 ; ---- atan2(y, x) with the words ordered x then y ------------------------
 
 cmd_atan:
-    ld 0x0002, dp
+    ld 0x0022, dp
     call read_dp
-    ld 0x0003, dp
     call read_dp
-    ld 0x0002, dp
-    mov ram, a
-    or trb, a
-    jnsa0 at_xp
-    ld 0x0001, a
-    jmp at_xs
-at_xp:
-    ld 0x0000, a
-at_xs:
-    ld 0x0026, dp
-    mov a, ram
-    ld 0x0002, dp
+    ld 0x0023, dp
     mov ram, a
     call abs_a
-    ld 0x000D, dp
-    mov a, ram
-    ld 0x0003, dp
-    mov ram, a
-    or trb, a
-    jnsa0 at_yp
-    ld 0x0001, a
-    jmp at_ys
-at_yp:
-    ld 0x0000, a
-at_ys:
-    ld 0x0027, dp
-    mov a, ram
-    ld 0x0003, dp
+    mov a, trb
+    ld 0x0022, dp
     mov ram, a
     call abs_a
-    ld 0x000E, dp
-    mov a, ram
-    or trb, a
-    jnza at_ynz
-    ld 0x000D, dp
-    mov ram, a
-    or trb, a
-    jnza at_xnz
-    ld 0x0000, a
-    call write_word
-    jmp main
-at_xnz:
-at_ynz:
-    ld 0x000D, dp
-    mov ram, a
-    ld 0x000E, dp
-    mov ram, tr
+    mov trb, tr
     sub tr, a
-    jnza at_not45
+    jza at_eq
+    jca at_steep
+    add tr, a
+    mov a, tr
+    mov trb, a
+    call atan_ratio
+    jmp at_place
+at_eq:
+    mov trb, a
+    or a, a
+    jza at_out
     ld 0x2000, a
     jmp at_place
-at_not45:
-    ld 0x000E, dp
-    mov ram, a
-    ld 0x000D, dp
-    mov ram, tr
-    sub tr, a
-    jca at_y_smaller
-    ; ay >= ax, and not equal, so ay > ax. ratio = ax/ay, base = 90deg - atan
-    ld 0x000D, dp
-    mov ram, a
-    ld 0x000E, dp
-    mov ram, tr
+at_steep:
+    add tr, a
     call atan_ratio
     mov a, tr
     ld 0x4000, a
     sub tr, a
-    jmp at_place
-at_y_smaller:
-    ld 0x000E, dp
+at_place:                   ; A = first octant pair; $22 and $23 still hold the signs
+    mov a, tr
+    ld 0x0022, dp
     mov ram, a
-    ld 0x000D, dp
-    mov ram, tr
-    call atan_ratio
-at_place:
-    ld 0x0028, dp
-    mov a, ram
-    ld 0x0026, dp
-    mov ram, a
-    or trb, a
-    jza at_xpost
-    ld 0x0027, dp
-    mov ram, a
-    or trb, a
-    jza at_xneg_ypos
-    ld 0x0028, dp
-    mov ram, tr
-    ld 0x8000, a
-    add tr, a
-    jmp at_out
-at_xneg_ypos:
-    ld 0x0028, dp
-    mov ram, tr
+    or a, a
+    jnsa0 at_xp
     ld 0x8000, a
     sub tr, a
-    jmp at_out
-at_xpost:
-    ld 0x0027, dp
+    mov a, tr
+at_xp:
+    ld 0x0023, dp
     mov ram, a
-    or trb, a
-    jza at_out_base
-    ld 0x0028, dp
-    mov ram, tr
+    or a, a
     ld 0x0000, a
-    sub tr, a
+    jsa0 at_yn
+    mov tr, a
     jmp at_out
-at_out_base:
-    ld 0x0028, dp
-    mov ram, a
+at_yn:
+    sub tr, a
 at_out:
-    call write_word
-    jmp main
+    jmp reply
 
 ; atan(A / tr) for 0 <= A < tr < 32768. Returns the table angle in A.
-; The table takes 8 ratio bits, so this is an 8-step restoring divide. Each
-; borrow goes from A's carry into B through shl1, which leaves the quotient
-; inverted. B stays below 256, so its own carry, which shl1 a takes in, is 0.
+; The table takes 8 ratio bits, so this is an 8-step divide.
 atan_ratio:
     ld 0x0000, b
-    or trb, b
+    or b, b
+    .rept 8
     shl1 a
     sub tr, a
     shl1 b
-    jnca ar_0
+    jnca .+2
     add tr, a
-ar_0:
-    shl1 a
-    sub tr, a
-    shl1 b
-    jnca ar_1
-    add tr, a
-ar_1:
-    shl1 a
-    sub tr, a
-    shl1 b
-    jnca ar_2
-    add tr, a
-ar_2:
-    shl1 a
-    sub tr, a
-    shl1 b
-    jnca ar_3
-    add tr, a
-ar_3:
-    shl1 a
-    sub tr, a
-    shl1 b
-    jnca ar_4
-    add tr, a
-ar_4:
-    shl1 a
-    sub tr, a
-    shl1 b
-    jnca ar_5
-    add tr, a
-ar_5:
-    shl1 a
-    sub tr, a
-    shl1 b
-    jnca ar_6
-    add tr, a
-ar_6:
-    shl1 a
-    sub tr, a
-    shl1 b
-    jnca ar_7
-    add tr, a
-ar_7:
+    .endr
     mov b, a
     ld 0x00FF, tr
     xor tr, a
     ld atan, tr
     add tr, a
     mov a, rp
-    mov rom, a
-    ret
+    mov rom, a | ret
 
 ; ---- distance ------------------------------------------------------------
+; Squares are summed doubled, the way the multiplier leaves them. Once the sum
+; needs bit 31 the root is out of range, and it stays pinned there.
 
 cmd_dist:
-    ld 0x0000, a
     ld 0x0034, dp
+    ld 0x0000, a
+    mov a, ram | dpinc
     mov a, ram
-    ld 0x0035, dp
+    call dist_add
+    call dist_add
+    call dist_add
+    ld 0x0034, dp
+    mov ram, a
+    or a, a
+    ld 0x7FFF, a
+    jsa0 reply
+    ld 0x0000, a
+    ld 0x0036, dp
     mov a, ram
-    ld 0x0003, a
-    ld 0x0029, dp
-    mov a, ram
-dist_loop:
+    ld 0x4000, trb
+is_loop:                    ; try each bit of the root, highest first
+    ld 0x0036, dp
+    mov ram, a
+    or trb, a
+    mov a, k
+    mov a, l
+    mov a, tr
+    ld 0x0034, dp
+    mov ram, a | dpinc
+    mov ram, b
+    sub n, b
+    sbb m, a
+    jca is_big
+    ld 0x0036, dp
+    mov tr, ram
+is_big:
+    mov trb, a
+    shr1 a
+    mov a, trb
+    jnza is_loop
+    ld 0x0036, dp
+    mov ram, a
+    jmp reply
+
+dist_add:
     call read_word
     call abs_a
-    ld 0x0001, dp
-    mov a, ram
-    call square_mid
-    call acc_sum
-    ld 0x0029, dp
-    mov ram, a
-    dec a
-    mov a, ram
-    jnza dist_loop
-    ld 0x0034, dp
-    mov ram, a
-    ld 0x0007, dp
-    mov a, ram
+    mov a, k
+    mov a, l
     ld 0x0035, dp
+    mov ram, b
+    add n, b
+    mov b, ram | dpdec
     mov ram, a
-    ld 0x0008, dp
+    adc m, a
     mov a, ram
-    call isqrt
-    call write_word
-    jmp main
-
-; Add square ($0C:$0F) into sum ($34:$35).
-acc_sum:
-    ld 0x0035, dp
-    mov ram, a
-    ld 0x000F, dp
-    mov ram, tr
-    add tr, a
-    ld 0x0035, dp
+    jnsa0 da_ok
+    ld 0x8000, a
     mov a, ram
-    jca acc_c
-    ld 0x0000, a
-    jmp acc_hi
-acc_c:
-    ld 0x0001, a
-acc_hi:
-    ld 0x000B, dp
-    mov a, ram
-    ld 0x0034, dp
-    mov ram, a
-    ld 0x000B, dp
-    mov ram, tr
-    add tr, a
-    ld 0x000C, dp
-    mov ram, tr
-    add tr, a
-    ld 0x0034, dp
-    mov a, ram
-    ret
-
-isqrt:
-    ld 0x0007, dp
-    mov ram, a
-    ld 0x3FFF, tr
-    sub tr, a
-    jca is_go
-    or trb, a
-    jnza is_sat
-    ld 0x0008, dp
-    mov ram, a
-    ld 0x0001, tr
-    sub tr, a
-    jca is_go
-    jza is_go
-is_sat:
-    ld 0x7FFF, a
-    ret
-is_go:
-    ld 0x0000, a
-    ld 0x0009, dp
-    mov a, ram
-    ld 0x0005, dp
-    mov a, ram
-    ld 0x7FFF, a
-    ld 0x000B, dp
-    mov a, ram
-    ld 0x0010, a
-    ld 0x0006, dp
-    mov a, ram
-is_loop:
-    ld 0x0009, dp
-    mov ram, a
-    ld 0x000B, dp
-    mov ram, tr
-    sub tr, a
-    jca is_body
-    jza is_body
-    jmp is_done
-is_body:
-    ld 0x0009, dp
-    mov ram, a
-    shr1 a
-    ld 0x000C, dp
-    mov a, ram
-    ld 0x000B, dp
-    mov ram, a
-    shr1 a
-    ld 0x000C, dp
-    mov ram, tr
-    add tr, a
-    ld 0x0001, dp
-    mov a, ram
-    ld 0x0009, dp
-    mov ram, a
-    ld 0x0001, tr
-    and tr, a
-    mov a, tr
-    ld 0x000B, dp
-    mov ram, a
-    and tr, a
-    ld 0x0001, dp
-    mov ram, tr
-    add tr, a
-    ld 0x0001, dp
-    mov a, ram
-    call square_mid
-    ld 0x000C, dp
-    mov ram, a
-    ld 0x0007, dp
-    mov ram, tr
-    sub tr, a
-    jca is_fit
-    jnza is_big
-    ld 0x000F, dp
-    mov ram, a
-    ld 0x0008, dp
-    mov ram, tr
-    sub tr, a
-    jca is_fit
-    jza is_fit
-is_big:
-    ld 0x0001, dp
-    mov ram, a
-    or trb, a
-    jza is_done
-    dec a
-    ld 0x000B, dp
-    mov a, ram
-    jmp is_next
-is_fit:
-    ld 0x0001, dp
-    mov ram, a
-    ld 0x0005, dp
-    mov a, ram
-    inc a
-    ld 0x0009, dp
-    mov a, ram
-is_next:
-    ld 0x0006, dp
-    mov ram, a
-    dec a
-    mov a, ram
-    jnza is_loop
-is_done:
-    ld 0x0005, dp
-    mov ram, a
+da_ok:
     ret
 
 ; ---- reciprocal of a Q8.8 number -----------------------------------------
 
 cmd_recip:
-    ld 0x0001, dp
-    call read_dp
-    mov ram, a
-    or trb, a
-    jnza rc_nz
-    ld 0x7FFF, a
-    call write_word
-    ld 0x0001, a
-    call write_word
-    jmp main
-rc_nz:
-    ld 0x0001, dp
-    mov ram, a
-    or trb, a
-    jnsa0 rc_pos
-    ld 0x0001, a
-    jmp rc_sg
-rc_pos:
-    ld 0x0000, a
-rc_sg:
-    ld 0x0026, dp
+    call read_word
+    ld 0x0022, dp
     mov a, ram
-    ld 0x0001, dp
-    mov ram, a
     call abs_a
-    ld 0x0006, dp
-    mov a, ram
+    jza rc_zero
+    mov a, tr
     ld 0x0080, a
-    ld 0x0007, dp
-    mov a, ram
-    ld 0x0000, a
-    ld 0x0008, dp
-    mov a, ram
-    call udiv
-    ld 0x0004, dp
-    mov a, ram
-    ld 0x000A, dp
-    mov ram, a
-    or trb, a
-    jnza rc_sat
-    ld 0x0004, dp
-    mov ram, a
-    ld 0x8000, tr
-    sub tr, a
-    jca rc_ok
-rc_sat:
+    ld 0x0000, b
+    call div
+    ld 0x0000, trb
+    or a, a
+    jnsa0 rc_ok
     ld 0x7FFF, a
-    ld 0x0004, dp
-    mov a, ram
-    ld 0x0002, a
-    jmp rc_flag
+    ld 0x0002, trb
 rc_ok:
-    ld 0x0000, a
-rc_flag:
-    ld 0x0027, dp
-    mov a, ram
-    ld 0x0026, dp
+    mov a, tr
+    ld 0x0022, dp
     mov ram, a
-    or trb, a
-    jza rc_out
-    ld 0x0004, dp
-    mov ram, tr
+    or a, a
     ld 0x0000, a
+    jsa0 rc_neg
+    mov tr, a
+    jmp rc_out
+rc_neg:
     sub tr, a
-    ld 0x0004, dp
-    mov a, ram
 rc_out:
-    ld 0x0004, dp
-    mov ram, a
     call write_word
-    ld 0x0027, dp
-    call write_dp
-    jmp main
+    mov trb, a
+    jmp reply
+rc_zero:
+    ld 0x7FFF, a
+    call write_word
+    ld 0x0001, a
+    jmp reply
 
 ; ---- rotate --------------------------------------------------------------
 
 cmd_rotate:
     call read_word
-    or trb, a
+    or a, a
     jza main
     ld 0x0029, dp
     mov a, ram
-    ld 0x0001, dp
-    call read_dp
+    call read_word
     call sincos
-    ld 0x0002, dp
-    mov ram, a
-    ld 0x0020, dp
-    mov a, ram
-    ld 0x0003, dp
-    mov ram, a
-    ld 0x0021, dp
-    mov a, ram
-    ld 0x0029, dp
-    mov ram, a
-    mov a, b
 rot_loop:
     ld 0x0022, dp
     call read_dp
-    ld 0x0023, dp
     call read_dp
-    ld 0x0022, dp
-    mov ram, a
-    ld 0x0002, dp
-    mov a, ram
-    ld 0x0021, dp
-    mov ram, a
-    ld 0x0003, dp
-    mov a, ram
-    call mul_q115
-    ld 0x0030, dp
-    mov a, ram
-    ld 0x0023, dp
-    mov ram, a
-    ld 0x0002, dp
-    mov a, ram
+    ld 0x0023, dp           ; y * sin
+    mov ram, k
     ld 0x0020, dp
-    mov ram, a
-    ld 0x0003, dp
-    mov a, ram
-    call mul_q115
+    mov ram, l
+    call q115
     mov a, tr
-    ld 0x0030, dp
-    mov ram, a
-    sub tr, a
-    call write_word
-    ld 0x0022, dp
-    mov ram, a
-    ld 0x0002, dp
-    mov a, ram
-    ld 0x0020, dp
-    mov ram, a
-    ld 0x0003, dp
-    mov a, ram
-    call mul_q115
-    ld 0x0030, dp
-    mov a, ram
-    ld 0x0023, dp
-    mov ram, a
-    ld 0x0002, dp
-    mov a, ram
+    ld 0x0022, dp           ; x * cos
+    mov ram, k
     ld 0x0021, dp
-    mov ram, a
-    ld 0x0003, dp
-    mov a, ram
-    call mul_q115
-    ld 0x0030, dp
-    mov ram, tr
+    mov ram, l
+    call q115
+    sub tr, a
+    mov a, drq              ; the second result is worked out while this one is read
+    ld 0x0020, dp           ; x * sin
+    mov ram, l
+    call q115
+    mov a, tr
+    ld 0x0023, dp           ; y * cos
+    mov ram, k
+    ld 0x0021, dp
+    mov ram, l
+    call q115
     add tr, a
+    jrqm .+0
     call write_word
-    dec b
-    jnzb rot_loop
+    ld 0x0029, dp
+    mov ram, a
+    dec a
+    mov a, ram
+    jnza rot_loop
     jmp main
 
 ; ---- project -------------------------------------------------------------
 
 cmd_project:
     call read_word
-    or trb, a
+    or a, a
     jza main
-    mov a, b
+    ld 0x0029, dp
+    mov a, ram
 prj_loop:
     ld 0x0022, dp
     call read_dp
-    ld 0x0023, dp
     call read_dp
-    ld 0x0024, dp
     call read_dp
-    ld 0x0010, a
-    ld 0x0025, dp
-    mov a, ram
-    call row3
-    ld 0x0030, dp
-    mov a, ram
-    ld 0x0013, a
-    ld 0x0025, dp
-    mov a, ram
-    call row3
-    ld 0x0031, dp
-    mov a, ram
-    ld 0x0016, a
-    ld 0x0025, dp
-    mov a, ram
-    call row3
-    ld 0x0032, dp
-    mov a, ram
-    call project_one
-    ld 0x0030, dp
-    mov ram, a
-    call project_div
-    call write_word
-    ld 0x0031, dp
-    mov ram, a
-    call project_div
-    call write_word
-    dec b
-    jnzb prj_loop
-    jmp main
-
-; $25 = matrix element. x,y,z in $22..$24. Sum in A.
-row3:
-    ld 0x0025, dp
-    mov ram, a
-    mov a, dp
-    mov ram, a
-    ld 0x0002, dp
-    mov a, ram
+    ld 0x0010, dp
+    mov ram, k
     ld 0x0022, dp
-    mov ram, a
-    ld 0x0003, dp
-    mov a, ram
-    call mul_q88
+    mov ram, l
+    call q88
     ld 0x0033, dp
     mov a, ram
-    ld 0x0025, dp
-    mov ram, a
-    inc a
-    mov a, dp
-    mov ram, a
-    ld 0x0002, dp
-    mov a, ram
+    ld 0x0011, dp
+    mov ram, k
     ld 0x0023, dp
-    mov ram, a
-    ld 0x0003, dp
-    mov a, ram
-    call mul_q88
+    mov ram, l
+    call q88
     ld 0x0033, dp
-    mov ram, tr
-    add tr, a
-    ld 0x0033, dp
+    add ram, a
     mov a, ram
-    ld 0x0025, dp
-    mov ram, a
-    ld 0x0002, tr
-    add tr, a
-    mov a, dp
-    mov ram, a
-    ld 0x0002, dp
-    mov a, ram
+    ld 0x0012, dp
+    mov ram, k
     ld 0x0024, dp
-    mov ram, a
-    ld 0x0003, dp
-    mov a, ram
-    call mul_q88
+    mov ram, l
+    call q88
     ld 0x0033, dp
-    mov ram, tr
-    add tr, a
-    ret
-
-project_one:
-    ret
-
-; Divide signed A (Q8.8) by rz in $32. Result in A, limited to
-; 0x8001..0x7FFF. rz below 0x0040, negative included, divides by 0x0040.
-project_div:
-    ld 0x0036, dp
+    add ram, a
     mov a, ram
-    or trb, a
-    jnsa0 pd_pos
-    ld 0x0001, a
-    jmp pd_sv
-pd_pos:
-    ld 0x0000, a
-pd_sv:
-    ld 0x0026, dp
+    ld 0x0030, dp
     mov a, ram
-    ld 0x0036, dp
-    mov ram, a
-    call abs_a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    ld 0x0007, dp
+    ld 0x0013, dp
+    mov ram, k
+    ld 0x0022, dp
+    mov ram, l
+    call q88
+    ld 0x0033, dp
     mov a, ram
-    ld 0x0036, dp
-    mov ram, a
-    call abs_a
-    ld 0x00FF, tr
-    and tr, a
-    or trb, b
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    ld 0x0008, dp
+    ld 0x0014, dp
+    mov ram, k
+    ld 0x0023, dp
+    mov ram, l
+    call q88
+    ld 0x0033, dp
+    add ram, a
+    mov a, ram
+    ld 0x0015, dp
+    mov ram, k
+    ld 0x0024, dp
+    mov ram, l
+    call q88
+    ld 0x0033, dp
+    add ram, a
+    mov a, ram
+    ld 0x0031, dp
+    mov a, ram
+    ld 0x0016, dp
+    mov ram, k
+    ld 0x0022, dp
+    mov ram, l
+    call q88
+    ld 0x0033, dp
+    mov a, ram
+    ld 0x0017, dp
+    mov ram, k
+    ld 0x0023, dp
+    mov ram, l
+    call q88
+    ld 0x0033, dp
+    add ram, a
+    mov a, ram
+    ld 0x0018, dp
+    mov ram, k
+    ld 0x0024, dp
+    mov ram, l
+    call q88
+    ld 0x0033, dp
+    add ram, a
     mov a, ram
     ld 0x0032, dp
-    mov ram, a
-    or trb, a
-    jsa0 pd_znear
+    mov a, ram
+    or a, a                 ; divisor: rz, or 0x0040 if it is below that
+    jsa0 pj_near
     ld 0x0040, tr
     sub tr, a
-    jnca pd_zok
-pd_znear:
+    jsa0 pj_near
+    add tr, a
+    jmp pj_z
+pj_near:
     ld 0x0040, a
-    jmp pd_zst
-pd_zok:
+pj_z:
     ld 0x0032, dp
-    mov ram, a
-pd_zst:
-    ld 0x0006, dp
     mov a, ram
-    call udiv
-    ; udiv is unsigned and returns 0xFFFF on overflow. Clamp before the sign.
-    or trb, a
+    ld 0x0030, dp
+    call project_div
+    mov a, drq              ; y is divided while x is read
+    ld 0x0031, dp
+    call project_div
+    jrqm .+0
+    call write_word
+    ld 0x0029, dp
+    mov ram, a
+    dec a
+    mov a, ram
+    jnza prj_loop
+    jmp main
+
+; Divide the signed Q8.8 word at DP by $32. Result in A, 0x8001..0x7FFF.
+project_div:
+    mov ram, a
+    mov a, trb              ; keeps the sign
+    call abs_a
+    xchg a
+    mov a, tr
+    ld 0xFF00, b
+    and tr, b
+    ld 0x00FF, a
+    and tr, a
+    ld 0x0032, dp
+    mov ram, tr
+    call div
+    or a, a
     jnsa0 pd_fits
     ld 0x7FFF, a
 pd_fits:
-    ld 0x0004, dp
-    mov a, ram
-    ld 0x0026, dp
-    mov ram, a
-    or trb, a
-    jza pd_out
-    ld 0x0004, dp
-    mov ram, tr
+    mov a, tr
+    mov trb, a
+    or a, a
     ld 0x0000, a
-    sub tr, a
-    ret
-pd_out:
-    ld 0x0004, dp
-    mov ram, a
-    ret
+    jsa0 pd_neg
+    mov tr, a | ret
+pd_neg:
+    sub tr, a | ret
 
 ; ---- mode 7 band ---------------------------------------------------------
 
 cmd_mode7:
-    ld 0x002A, dp
-    call read_dp
     call read_word
-    or trb, a
+    ld 0x001E, dp
+    add ram, a
+    ld 0x0070, tr
+    sub tr, a
+    ld 0x002A, dp
+    mov a, ram              ; line - horizon
+    call read_word
+    or a, a
     jza main
-    mov a, b
+    ld 0x0029, dp
+    mov a, ram
     ld 0x001C, dp
     mov ram, a
-    ld 0x0001, dp
-    mov a, ram
     call sincos
-    ld 0x0002, dp
+    ld 0x001D, dp
     mov ram, a
-    ld 0x0020, dp
-    mov a, ram
-    ld 0x0003, dp
-    mov ram, a
-    ld 0x0021, dp
-    mov a, ram
-    ld 0x0070, a
-    ld 0x001E, dp
-    mov ram, tr
-    sub tr, a
+    xchg a
+    mov a, tr
+    ld 0xFF00, b
+    and tr, b
+    ld 0x002C, dp
+    mov b, ram
+    ld 0x00FF, a
+    and tr, a
     ld 0x002B, dp
-    mov a, ram
+    mov a, ram              ; scale << 8, high word
 m7_loop:
     ld 0x002A, dp
     mov ram, a
-    ld 0x002B, dp
-    mov ram, tr
-    sub tr, a
-    jsa0 m7_clamp
-    jza m7_clamp
-    jmp m7_rel
-m7_clamp:
+    or a, a
+    jsa0 m7_near
+    jnza m7_rel
+m7_near:
     ld 0x0001, a
 m7_rel:
-    ld 0x0006, dp
-    mov a, ram
-    ld 0x001D, dp
-    mov ram, a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    shr1 a
-    ld 0x0007, dp
-    mov a, ram
-    ld 0x001D, dp
-    mov ram, a
-    ld 0x00FF, tr
-    and tr, a
-    or trb, b
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    shl1 a
-    ld 0x0008, dp
-    mov a, ram
-    call udiv
-    ld 0x000A, dp
-    mov ram, a
-    or trb, a
-    jza m7_sc
+    mov a, tr
+    ld 0x002B, dp
+    mov ram, a | dpinc
+    mov ram, b
+    call div
+    or a, a
+    jnsa0 m7_fits
     ld 0x7FFF, a
-    jmp m7_got
-m7_sc:
-    ld 0x0004, dp
-    mov ram, a
-    ld 0x8000, tr
-    sub tr, a
-    jca m7_keep
-    ld 0x7FFF, a
-    jmp m7_got
-m7_keep:
-    ld 0x0004, dp
-    mov ram, a
-m7_got:
-    ld 0x0002, dp
-    mov a, ram
+m7_fits:
+    mov a, k
     ld 0x0021, dp
-    mov ram, a
-    ld 0x0003, dp
-    mov a, ram
-    call mul_q115
+    mov ram, l
+    call q115
     ld 0x0030, dp
-    mov a, ram
-    ld 0x0002, dp
-    mov ram, a
-    ld 0x0002, dp
     mov a, ram
     ld 0x0020, dp
-    mov ram, a
-    ld 0x0003, dp
-    mov a, ram
-    call mul_q115
+    mov ram, l
+    call q115
     ld 0x0031, dp
     mov a, ram
+    jrqm .+0                ; the previous line's D
     ld 0x0030, dp
-    call write_dp
+    mov ram, a
+    call write_word         ; A
     ld 0x0031, dp
-    call write_dp
-    ld 0x0031, dp
-    mov ram, tr
+    mov ram, a
+    mov a, tr
+    call write_word         ; B
     ld 0x0000, a
     sub tr, a
-    call write_word
+    call write_word         ; C = -B
     ld 0x0030, dp
-    call write_dp
+    mov ram, drq            ; D; the next line is worked out while it is read
     ld 0x002A, dp
     mov ram, a
     inc a
     mov a, ram
-    dec b
-    jnzb m7_loop
+    ld 0x0029, dp
+    mov ram, a
+    dec a
+    mov a, ram
+    jnza m7_loop
+    jrqm .+0
     jmp main
 
 ; ---- dot product ---------------------------------------------------------
@@ -1473,32 +782,655 @@ cmd_dot:
     ld 0x0000, a
     ld 0x0033, dp
     mov a, ram
-    ld 0x0003, a
-    ld 0x0029, dp
-    mov a, ram
-dot_loop:
+    call dot_pair
+    call dot_pair
+    call dot_pair
+    jmp reply
+dot_pair:
     call read_word
-    ld 0x0002, dp
-    mov a, ram
+    mov a, k
     call read_word
-    ld 0x0003, dp
-    mov a, ram
-    call mul_q88
+    mov a, l
+    call q88
     ld 0x0033, dp
-    mov ram, tr
-    add tr, a
+    add ram, a
+    mov a, ram | ret
+
+; ---- view: x, y, angle, focal length and centre in columns, wall height ---
+
+cmd_view:
+    ld 0x0040, dp
+    .rept 6
+    call read_dp
+    .endr
+    ld 0x0000, dp
+    .rept 4
+    call read_dp
+    .endr
+    ld 0x0001, dp
+    mov ram, a
+    shr1 a
+    ld 0x0007, dp
     mov a, ram
-    ld 0x0029, dp
+    ld 0x0042, dp
+    mov ram, a
+    call sinf
+    ld 0x0005, dp
+    mov a, ram
+    ld 0x0042, dp
+    mov ram, a
+    ld 0x4000, tr
+    add tr, a
+    call sinf
+    ld 0x0006, dp
+    mov a, ram
+    ld 0x0045, dp
+    mov ram, a
+    shr1 a
+    ld 0x0008, dp
+    xchg a
+    mov a, tr
+    ld 0x00FF, b
+    and tr, b
+    mov b, ram | dpinc
+    ld 0xFF00, a
+    and tr, a
+    mov a, ram
+    ld 0x0000, trb
+    ld 0x0043, dp           ; height / focal length * 2^19, for WALL
+    mov ram, tr
+    ld 0x0045, dp
+    mov ram, a
+    .rept 3
+    shr1 a
+    .endr
+    ld 0x0000, b
+    call div
+    mov a, k
+    ld 0x0020, l
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    ld 0x0046, dp
+    mov a, ram | dpinc
+    mov b, ram
+    ld 0x000D, a
+    jmp reply
+
+; ---- both ends of a line, as angles from the view ------------------------
+
+cmd_angles:
+    call rel_point
+    mov drq, none           ; ask for x2; the first angle is worked out meanwhile
+    call atanf
+    ld 0x0042, dp
+    sub ram, a
+    ld 0x0054, dp
+    mov a, ram
+    jrqm .+0
+    mov dr, a
+    call rel_have
+    ld 0x0054, dp
+    mov ram, drq            ; the second angle is worked out while this one is read
+    call atanf
+    ld 0x0042, dp
+    sub ram, a
+    jrqm .+0
+    jmp reply
+
+; Read a map point (y grows downwards) into $50, $51 as x - vx, vy - y.
+rel_point:
+    call read_word
+rel_have:
+    ld 0x0040, dp
+    sub ram, a
+    ld 0x0050, dp
+    mov a, ram
+    call read_word
+    mov a, tr
+    ld 0x0041, dp
+    mov ram, a
+    sub tr, a
+    ld 0x0051, dp
+    mov a, ram | ret
+
+; atan2 of $50, $51 in A, interpolated between table words.
+atanf:
+    ld 0x0051, dp
+    mov ram, a
+    call abs_a
+    mov a, trb
+    ld 0x0050, dp
+    mov ram, a
+    call abs_a
+    mov trb, tr
+    sub tr, a
+    jza af_eq
+    jca af_steep
+    add tr, a
+    mov a, tr
+    mov trb, a
+    call ratiof
+    jmp af_place
+af_eq:
+    mov trb, a
+    or a, a
+    jza af_zero
+    ld 0x2000, a
+    jmp af_place
+af_steep:
+    add tr, a
+    call ratiof
+    mov a, tr
+    ld 0x4000, a
+    sub tr, a
+af_place:
+    mov a, tr
+    ld 0x0050, dp
+    mov ram, a
+    or a, a
+    jnsa0 af_xp
+    ld 0x8000, a
+    sub tr, a
+    mov a, tr
+af_xp:
+    ld 0x0051, dp
+    mov ram, a
+    or a, a
+    ld 0x0000, a
+    jsa0 af_yn
+    mov tr, a
+af_zero:
+    ret
+af_yn:
+    sub tr, a | ret
+
+; atan(A / tr) for 0 <= A < tr < 32768.
+ratiof:
+    ld 0x0000, b
+    call div
+    mov a, tr
+    ld 0x00FF, b
+    and tr, b
+    xchg b
+    shr1 b
+    ld 0x7FFF, trb
+    and trb, b
+    mov b, l                ; low ratio byte as a fraction
+    xchg a
+    ld 0x00FF, tr
+    and tr, a
+    ld atan, tr
+    add tr, a
+    inc a
+    mov a, rp
+    mov rom, a | rpdec
+    sub rom, a | mov rom, tr
+    mov a, k
+    mov tr, a
+    add m, a | ret
+
+; ---- one flat wall, column by column --------------------------------------
+; In: angle from the wall's normal to the view, distance to the wall's plane
+; (negative mirrors the texture), texture position at the foot of the normal,
+; first column, count. Out for each column: texture position, half height.
+;
+; With x = centre - column, S and C the sine and cosine of the angle and F the
+; focal length, both numbers below are straight lines in x:
+;     D = F*C - x*S          N = F*S + x*C
+;     position = offset + distance * N / D       half height = D / (2 * distance) * height / F
+; $60 D, $64 N, $70 and $74 their steps, all Q8.24. $68 = height scale / distance.
+
+cmd_wall:                   ; each argument is asked for early and awaited late
+    call read_word
+    mov a, tr
+    ld 0x0048, dp
+    mov a, ram
+    mov drq, none           ; distance
+    ld 0x0042, dp
+    mov ram, a
+    sub tr, a
+    mov a, b
+    ld 0x3FFF, tr
+    and tr, a
+    jnza wl_any
+    ld 0x0005, dp           ; a whole number of quarter turns from the view:
+    mov ram, tr             ; its sine and cosine are already here
+    ld 0x0006, dp
+    mov ram, trb
+    ld 0x0058, dp
+    mov b, a
+    shl1 a
+    ld 0x0000, a
+    jsa0 wl_odd
+    jca wl_half
+    mov tr, ram | dpinc
+    mov trb, ram
+    jmp wl_dist
+wl_half:
+    sub tr, a
+    mov a, ram | dpinc
+    ld 0x0000, a
+    sub trb, a
+    mov a, ram
+    jmp wl_dist
+wl_odd:
+    jca wl_q3
+    sub trb, a
+    mov a, ram | dpinc
+    mov tr, ram
+    jmp wl_dist
+wl_q3:
+    mov trb, ram | dpinc
+    sub tr, a
+    mov a, ram
+    jmp wl_dist
+wl_any:
+    ld 0x0048, dp
+    mov ram, a
+    call sinf
+    ld 0x0058, dp
+    mov a, ram
+    ld 0x0048, dp
+    mov ram, a
+    ld 0x4000, tr
+    add tr, a
+    call sinf
+    ld 0x0059, dp
+    mov a, ram
+wl_dist:
+    jrqm .+0
+    mov dr, a
+    mov drq, none           ; offset
+    ld 0x005A, dp
+    mov a, ram              ; its sign is the texture's direction
+    call abs_a
+    ld 0x0049, dp
+    mov a, ram
+    mov a, tr
+    ld 0x0046, dp
+    mov ram, a | dpinc
+    mov ram, b
+    call div
+    or a, a
+    jnsa0 wl_g
+    ld 0x7FFF, a            ; the wall touches the eye
+wl_g:
+    ld 0x0068, dp
+    mov a, ram
+    jrqm .+0
+    ld 0x004A, dp
+    mov dr, ram
+    mov drq, none           ; first column
+    jrqm .+0
+    mov dr, a
+    mov drq, none           ; count
+    xchg a
+    mov a, tr
+    ld 0x0044, dp
+    mov ram, a
+    sub tr, a
+    ld 0x005B, dp
+    mov a, ram              ; x of the first column
+
+    ld 0x0043, dp           ; D = F*C - x*S
+    mov ram, k
+    ld 0x0059, dp
+    mov ram, l
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    ld 0x005B, dp
+    mov ram, k
+    ld 0x0058, dp
+    mov ram, l
+    sub n, b
+    sbb m, a
+    ld 0x0060, dp
+    mov a, ram | dpinc
+    mov b, ram
+    ld 0x0100, k            ; its step, + S
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    ld 0x0070, dp
+    mov a, ram | dpinc
+    mov b, ram
+    ld 0x0059, dp           ; N = x*C + F*S
+    mov ram, l
+    ld 0x0000, a            ; its step, - C
+    ld 0x0000, b
+    sub n, b
+    sbb m, a
+    ld 0x0074, dp
+    mov a, ram | dpinc
+    mov b, ram
+    ld 0x005B, dp
+    mov ram, k
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    ld 0x0043, dp
+    mov ram, k
+    ld 0x0058, dp
+    mov ram, l
+    add n, b
+    adc m, a
+    ld 0x0064, dp
+    mov a, ram | dpinc
+    mov b, ram
+    ld 0x005A, dp
+    mov ram, a
+    or a, a
+    jnsa0 wl_front
+    ld 0x0064, dp           ; mirrored: turn N round
+    call neg32
+    ld 0x0074, dp
+    call neg32
+wl_front:
+    jrqm .+0
+    mov dr, a
+    ld 0x004C, dp
+    mov a, ram
+    or a, a
+    jza main
+
+wl_loop:
+    ld 0x0060, dp
+    mov ram, a
+    or a, a
+    jsa0 wl_low
+    jnza wl_d
+wl_low:
+    ld 0x0001, a
+wl_d:
+    ld 0x006A, dp
+    mov a, ram
+    ld 0x0064, dp
+    mov ram, a
+    call abs_a
+    mov a, k
+    ld 0x0049, dp
+    mov ram, l
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    ld 0x006A, dp
+    mov ram, tr
+    call div                ; twice distance * |N| / D
+    or a, a
+    jnsa0 wl_q
+    ld 0x7FFF, a
+wl_q:
+    shr1 a
+    mov a, tr
+    ld 0x0064, dp
+    mov ram, a
+    or a, a
+    ld 0x004A, dp
+    mov ram, a
+    jsa0 wl_minus
+    add tr, a
+    jmp wl_u
+wl_minus:
+    sub tr, a
+    jnsa0 wl_u
+    ld 0x0000, a
+wl_u:
+    ld 0xFFF0, tr           ; whole tiles in the top six bits, then 64ths
+    shl1 a
+    shl1 a
+    and tr, a
+    ld 0x006B, dp
+    mov a, ram
+    ld 0x006A, dp           ; half height
+    mov ram, k
+    ld 0x0068, dp
+    mov ram, l
+    ld 0x0000, a
+    or m, a
+    mov a, trb
+    ld 0xF000, tr
+    and tr, a
+    ld 0x7FFF, a
+    jnza wl_h
+    mov trb, a
+    ld 0x0000, b
+    or n, b
+    .rept 3
+    shl1 b
+    shl1 a
+    .endr
+wl_h:
+    ld 0x006C, dp
+    mov a, ram
+    ld 0x0061, dp           ; next column: D and N one step on
+    mov ram, b | dpx 1
+    add ram, b | dpx 1
+    mov b, ram | dpdec
+    mov ram, a | dpx 1
+    adc ram, a | dpx 1
+    mov a, ram
+    ld 0x0065, dp
+    mov ram, b | dpx 1
+    add ram, b | dpx 1
+    mov b, ram | dpdec
+    mov ram, a | dpx 1
+    adc ram, a | dpx 1
+    mov a, ram
+    jrqm .+0                ; the previous height
+    ld 0x006B, dp
+    mov ram, drq
+    jrqm .+0
+    ld 0x006C, dp
+    mov ram, drq            ; the next column is worked out while this one is drawn
+    ld 0x004C, dp
     mov ram, a
     dec a
     mov a, ram
-    jnza dot_loop
-    ld 0x0033, dp
-    call write_dp
+    jnza wl_loop
+    jrqm .+0
     jmp main
+
+; ---- an upright sprite at a map point --------------------------------------
+; In: x, y, width in texels. Out: half height (0 = not in view, and nothing
+; follows), first column, last column, texels per column in Q8.8.
+; Every product and quotient drops its fraction, towards zero.
+
+; K * L, one of them Q1.15, towards zero, in A. TRB must be 0. Uses B.
+q115z:
+    ld 0x0000, a
+    or m, a
+    jsa0 qz_neg
+    ret
+qz_neg:
+    ld 0xFFFF, b
+    add n, b
+    adc trb, a | ret
+
+cmd_sprite:
+    call read_word
+    mov drq, none           ; y, while x is worked on
+    ld 0x0040, dp
+    sub ram, a
+    mov a, k                ; x - vx
+    ld 0x0002, dp
+    mov ram, l
+    call q115z
+    ld 0x0051, dp
+    mov a, ram
+    ld 0x0003, dp
+    mov ram, l
+    call q115z
+    ld 0x0050, dp
+    mov a, ram
+    jrqm .+0
+    mov dr, tr
+    mov drq, none           ; width
+    ld 0x0041, dp
+    mov ram, a
+    sub tr, a
+    mov a, k                ; vy - y
+    ld 0x0002, dp
+    mov ram, l
+    call q115z
+    ld 0x0050, dp
+    add ram, a
+    mov a, ram              ; depth
+    ld 0x0003, dp
+    mov ram, l
+    call q115z
+    mov a, tr
+    ld 0x0051, dp
+    mov ram, a
+    sub tr, a
+    mov a, ram              ; to the right
+    jrqm .+0
+    ld 0x0052, dp
+    mov dr, ram
+    ld 0x0050, dp
+    mov ram, a
+    or a, a
+    jsa0 sp_no
+    ld 0x1FFF, tr           ; 32 tiles is far enough
+    sub tr, a
+    jsa0 sp_z
+    mov tr, ram
+sp_z:
+    mov ram, a
+    mov a, tr
+    shr1 a
+    add tr, a
+    mov a, trb
+    ld 0x0051, dp
+    mov ram, a
+    call abs_a
+    ld 0x0053, dp
+    mov a, ram
+    sub trb, a
+    jnca sp_no              ; more than 1.5 times as far sideways as ahead
+    ld 0x0050, dp
+    mov ram, a
+    call sp_size
+    mov a, k                ; half height at its place, times distance sideways
+    ld 0x0053, dp
+    mov ram, l
+    ld 0x0000, a
+    or m, a                 ; columns off centre
+    ld 0x0000, b
+    or n, b
+    mov a, trb
+    ld 0x0051, dp
+    mov ram, a
+    or a, a
+    mov trb, a
+    jnsa0 sp_px
+    ld 0x0000, trb
+    ld 0xFF00, tr
+    and tr, b
+    not a
+    jnzb sp_px
+    inc a
+sp_px:
+    ld 0x0007, dp
+    add ram, a
+    ld 0x0053, dp
+    mov a, ram              ; centre column
+    ld 0x0000, dp
+    mov ram, tr
+    ld 0x0050, dp
+    mov ram, a
+    sub tr, a
+    call sp_size
+    ld 0x0000, trb
+    ld 0x0054, dp
+    mov a, ram
+    mov a, l
+    ld 0x0052, dp
+    mov ram, k
+    ld 0x0000, a
+    or m, a
+    ld 0x0000, b
+    or n, b
+    shl1 b
+    shl1 a
+    shl1 b
+    shl1 a
+    jza sp_no
+    mov a, tr               ; columns wide
+    shr1 a
+    mov a, trb
+    ld 0x0053, dp
+    mov ram, a
+    sub trb, a
+    ld 0x0055, dp
+    mov a, ram | dpinc
+    add tr, a
+    dec a
+    mov a, ram
+    jsa0 sp_no
+    ld 0x0055, dp
+    mov ram, a
+    or a, a
+    jsa0 sp_in
+    ld 0x0001, dp
+    sub ram, a
+    jnsa0 sp_no
+sp_in:
+    ld 0x0054, dp
+    mov ram, drq
+    ld 0x0052, dp
+    mov ram, a
+    xchg a
+    mov a, b
+    ld 0x0000, a
+    call div
+    ld 0x0055, dp
+    jrqm .+0
+    mov ram, drq | dpinc
+    jrqm .+0
+    mov ram, drq
+    jrqm .+0
+    call write_word
+    jmp main
+sp_no:
+    ld 0x0000, a
+    jmp reply
+
+; Half height at distance A, 0x7FFF at most.
+sp_size:
+    or a, a
+    jsa0 ss_near
+    mov a, tr
+    ld 0x0008, dp
+    mov ram, a | dpinc
+    mov ram, b
+    call div
+    or a, a
+    jnsa0 ss_ret
+ss_near:
+    ld 0x7FFF, a
+ss_ret:
+    ret
+
+; Negate the 32-bit word at DP, high half first.
+neg32:
+    mov ram, k | dpinc
+    ld 0x0000, a
+    ld 0x0000, b
+    sub ram, b
+    mov b, ram | dpdec
+    sbb ram, a
+    mov a, ram | ret
 
 .data
 sine:
     .sine 257
 atan:
     .atan 256
+    .dw 0x2000

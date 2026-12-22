@@ -3,13 +3,14 @@
     python make_wolf3d.py "your rom.sfc" "DSP5 Wolfenstein.sfc"
     python make_wolf3d.py "your rom.sfc" "for Mesen.sfc" --mesen ../../build/dsp5.bin
 
-No game data is stored here. The darker and 64 x 64 textures are computed from the ROM you supply,
+No game data is stored here. The darker and 64 x 64 textures and the ready-made wall columns are computed
+from the ROM you supply,
 then wolf3d-dsp5.bps adds the new code on top. Python 3 alone is enough.
 """
 import hashlib, os, sys, zlib
 
 BASE_SHA1 = "88fe872eb984af84f8ca7633ef5bd3904a2baeb4"   # 1,048,576 bytes, no copier header
-OUT_SHA1 = "63b0ad2f0b40d5f55faa03a15072ecff64c4c3e0"
+OUT_SHA1 = "374fd7bffd41f0b119b0f65ba6ac01532a1b04bd"
 
 SKY = 0x7E                      # colour number set aside for ceiling and floor
 NS = 8
@@ -113,7 +114,47 @@ def art(d):
     for b in px:                                  # colours $7E and $7F are set aside for the gradient
         for o in px[b]:
             if d[b<<16|o] in (0x7E, 0x7F): rom[b<<16|o] -= 0x40
+    columns(d, rom)
     return bytes(rom)
+
+# Wall columns already scaled and shaded, for the console to copy by DMA. TIERS: ranges of half height.
+# READY: which texture is stored for which range, most useful first (first digit range, then texture).
+TIERS = [(1, 8), (9, 16), (17, 24), (25, 32), (33, 40), (41, 47)]
+READY = """
+059 000 008 009 159 001 100 109 108 101 063 163 036 037 016 136 137 017 116 259
+200 020 117 021 209 208 201 048 049 121 263 120 011 148 149 359 033 300 111 559
+500 308 309 301 032 236 237 002 057 508 509 501 459 133 010 400 216 132 056 363
+102 217 038 039 110 408 409 401 156 157 015 563 005 013 138 139 115 004 058""".split()
+START = {0xD0: 0xFC00, 0xD3: 0xD6A0, 0xD7: 0xB260}            # free ends of the code banks
+TABLES = 0x380000 + 0x10000 - len(TIERS)*0x2000               # top of bank $F8
+
+def columns(d, rom):
+    rows, lev, first = {}, {}, {}
+    for h in range(1, 48):                        # texture row of every pixel, read from the game's own scalers
+        a = (d[0x10000+2*h] | d[0x10001+2*h] << 8)+1 & 0xFFFF; q = 0x10000+a; r = []
+        while d[q] != 0x60:
+            if d[q] == 0xB9: v = d[q+1]; q += 3
+            else: r.append(v); q += 2
+        j = first.setdefault(a, h) if h >= 40 else h
+        rows[h] = r; lev[h] = lev[j] if j != h else level(h)
+    rep = {h: next(k for k in range(1, h+1) if rows[k] == rows[h] and lev[k] == lev[h]) for h in rows}
+    TAB = [bytes(table(f)) for f in LV]
+    room = {b: 0x10000 for b in range(0xF8, 0x100)}; room[0xF8] -= len(TIERS)*0x2000
+    for b, o in START.items(): room[b] = 0x10000-o
+    known = {}
+    for e in READY:
+        n, t = int(e[0]), int(e[1:]); hs = [h for h in range(TIERS[n][0], TIERS[n][1]+1) if rep[h] == h]; cols = {}
+        for c in range(32):
+            o = 0x20000+t*1024+c*32
+            cols.setdefault(b"".join(bytes(d[o+r] for r in rows[h]).translate(TAB[lev[h]]) for h in hs), []).append(c)
+        for blob in sorted(cols, key=len, reverse=True):
+            if blob not in known:
+                b = next(b for b in room if room[b] >= len(blob)+1)
+                room[b] -= len(blob); known[blob] = b, START.get(b, 0)+room[b]
+                q = (b-0xC0)*0x10000+known[blob][1]; rom[q:q+len(blob)] = blob
+            b, o = known[blob]
+            for c in cols[blob]:
+                k = TABLES+n*0x2000+(t*32+c)*2; rom[k:k+2] = o.to_bytes(2, "little"); rom[k+0x1000:k+0x1002] = b.to_bytes(2, "little")
 
 def bps(P, S):
     if zlib.crc32(P[:-4]) != int.from_bytes(P[-4:], "little"): raise SystemExit("the patch file is damaged")
