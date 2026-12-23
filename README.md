@@ -9,7 +9,12 @@ It needs no new hardware design and contains no Nintendo firmware. The chip prog
 original code. It runs where a uPD77C25 or a model of it is present and something loads
 the program: Mesen today, and a Super EverDrive X6 whose menu has the DSP-X rule.
 
-> **Status, 2026-12-22.** Everything was tested on models of the chip, not on a real one: the model in
+![The tech demo](examples/tech-demo/demo.png)
+
+**Try it:** [download the demo pack](https://github.com/Benybob/SNES-DSP-X/raw/main/examples/tech-demo/dspx-demo-pack.zip)
+and open the tech demo in Mesen. For a Super EverDrive X6, see [docs/run.md](docs/run.md).
+
+> **Status, 2026-12-23.** Everything was tested on models of the chip, not on a real one: the model in
 > this repository, and Mesen 2.1.1 for the finished ROMs. **No DSP-X program has been confirmed on a real console yet.**
 
 This project began as **DSP-5**, one fixed program shared by all games. That program is
@@ -107,7 +112,9 @@ place at boot.
   > 8 characters>.BIN`.
 
   `DSPXWOLF WOLFENSTEIN` opens `DSPXWOLF.BIN`. `DSP5` titles still open `DSP5.BIN`, and
-  retail games keep their own files. The menu itself is not in this repository.
+  retail games keep their own files. The menu itself is not in this repository, because it is
+  Krikzz's work. With the normal menu, one DSP-X game at a time can use the name `DSP1.BIN` on a spare
+  card. Both are explained in [docs/run.md](docs/run.md).
 - **No loader.** The game still starts. It finds no program of its own and uses the CPU.
 
 So three things have to agree: the **title** (`DSPX`, a code of 1 to 4 letters or digits, a
@@ -366,6 +373,7 @@ gained under 1 frame per second (fps). Handing over whole walls gained about 5 f
 | --- | --- | --- | --- |
 | [aim-demo](examples/aim-demo/README.md) | the smallest complete use, with a command of its own | 315 of 2048 | ends on `ALL PASS` |
 | [hardware-test](examples/hardware-test/README.md) | measures a real chip, its port, and the save RAM | 470 of 2048 | all tests pass |
+| [tech-demo](examples/tech-demo/README.md) | the chip feeds the screen by DMA: solid 3D, hills on Mode 7, cloth, speech | 2040 of 2048 | 60 fps with 86 to 98% of the CPU free |
 | [wolf3d](examples/wolf3d/README.md) | Wolfenstein 3-D: walls and sprites | 836 of 2048 | the chip adds about 5 fps |
 | [another-world](examples/another-world/README.md) | Another World: polygons | 429 of 2048 | the chip adds about 1.4 fps on average |
 | [doom](examples/doom/README.md) | a new Doom engine for the first level | 1236 of 2048 | about 20 fps with the chip, 8 without |
@@ -424,7 +432,7 @@ Only the expected ID, the title, and the checksum changed.
 
 ## Benchmarks
 
-Every example has a benchmark with a results page. The results also go to the save RAM:
+Every example except the tech demo has a benchmark with a results page. The results also go to the save RAM:
 frames per second, slowest second, time spent waiting for the chip, wrong answers, and a
 check that the finished frames are exactly the emulator's.
 
@@ -452,7 +460,7 @@ checks from 18 starting points. More in [docs/dsp-x.md](docs/dsp-x.md#what-was-t
 ```
 dspx/dspx.py             the kit
 dspx/modules/            the ready-made commands
-examples/                the demo, the hardware test, and the three games
+examples/                the demos, the hardware test, and the three games
 bench/                   results in the save RAM: the SNES routines and the reader
 dsp/dspasm.py            assembler for the chip
 dsp/upd7725.py           clean-room model of the chip, used by the tests
@@ -464,6 +472,7 @@ docs/dsp-x.md            guide: projects and your own commands
 docs/protocol.md         every ready-made command in detail
 docs/using.md            calling the chip from a game
 docs/dsp5.md             the shared DSP-5 program
+docs/run.md              how to run DSP-X games in Mesen and on an EverDrive
 docs/card.md             files on a Super EverDrive X6
 docs/x6-test.md          what to run on a real console
 docs/testing.md          what was run and how to repeat it

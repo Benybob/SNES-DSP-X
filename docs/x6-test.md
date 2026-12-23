@@ -6,8 +6,9 @@ measured by hand.
 
 ## Before you start
 
-- The menu on the card must have the DSP-X rule ([card.md](card.md)). Without it the games run, but on
-  the CPU, and the tests say `NOT FOUND`.
+- The menu on the card must have the DSP-X rule ([card.md](card.md)), or the chip program must take the
+  place of `DSP1.BIN` on a spare card ([run.md](run.md)). Otherwise the games run, but on the CPU, and
+  the tests say `NOT FOUND`.
 - Each ROM needs its chip program in `SPED/DSP`:
 
 | ROM | Chip program | Time |

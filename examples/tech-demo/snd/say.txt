@@ -1,0 +1,6 @@
+box|1|Solid three D, on a Super Nintendo. The chip steers the screen's own windows, sixty times a second.
+sea|1|Two moving lights, and water made of forty eight springs. The chip sends every line straight to the screen.
+hills|1|Rolling hills on a flat floor. The chip decides how far away each line is.
+balls|1|Sixty four balls in three D. The chip moves them, and sorts them by depth.
+flag|1|A real flag, not an animation. Thirty two points, tied by fifty two threads.
+end|0|The chip is speaking to you right now. Thank you for watching the show.

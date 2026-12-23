@@ -12,7 +12,7 @@ open `SPED\DSP\<title up to the first space, at most 8 characters>.BIN`. If that
 missing, the menu reports that the DSP firmware was not found. The owner's card has a private
 menu with this rule since 2026-12-22. That menu is not in this repository, and it has not
 been confirmed on the console yet. An unmodified Krikzz menu does not have the rule; the
-game then runs on the CPU.
+game then runs on the CPU, unless its program takes the place of `DSP1.BIN` on a spare card. See [run.md](run.md).
 
 The rest of this page is about the shared DSP-5 program.
 
