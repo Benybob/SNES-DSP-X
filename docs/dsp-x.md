@@ -145,6 +145,7 @@ print(chip.command(0x10, [300, 0x0180], 1))     # SCALE: 300 * 1.5
 | [Wolfenstein 3-D](../examples/wolf3d/wolf.toml) alone | 836 | 1212 |
 | [Another World](../examples/another-world/aw.toml) alone | 429 | 1619 |
 | [Doom](../examples/doom/chip/doom.toml) alone | 1236 | 812 |
+| [Doom, version 2](../examples/doom-v2/chip/doom.toml) alone | 1351 | 697 |
 | [The hardware test](../examples/hardware-test) | 470 | 1578 |
 | [The demo](../examples/aim-demo) | 315 | 1733 |
 

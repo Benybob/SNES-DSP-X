@@ -17,6 +17,7 @@ measured by hand.
 | Wolfenstein, menu entry **Benchmark** | `DSPXWOLF.BIN` | about 3 minutes |
 | Another World Benchmark | `DSPXAW.BIN` | about 2.5 minutes |
 | Doom Benchmark | `DSPXDOOM.BIN` | about 3 minutes |
+| Doom Benchmark, version 2 | `DSPXDMV2.BIN` | about 3 minutes |
 
 ## Each run
 

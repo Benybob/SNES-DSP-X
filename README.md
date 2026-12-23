@@ -391,6 +391,7 @@ gained under 1 frame per second (fps). Handing over whole walls gained about 5 f
 | [wolf3d](examples/wolf3d/README.md) | Wolfenstein 3-D: walls and sprites | 836 of 2048 | the chip adds about 5 fps |
 | [another-world](examples/another-world/README.md) | Another World: polygons | 429 of 2048 | the chip adds about 1.4 fps on average |
 | [doom](examples/doom/README.md) | a new Doom engine for the first level | 1236 of 2048 | about 20 fps with the chip, 8 without |
+| [doom-v2](examples/doom-v2/README.md) | version 2 of it: faster, turning at 60 Hz ([in plain English](examples/doom-v2/HOW-IT-WORKS.md)) | 1351 of 2048 | about 28 fps with the chip, 9 without |
 
 Speeds are from Mesen. In the two ROM hacks, most of the total gain is rewritten SNES code,
 not the chip. In Doom it is the other way round.
@@ -439,6 +440,7 @@ Doom that is the free shareware file. Doom also needs the Python package numpy.
 python examples/wolf3d/make_wolf3d.py "your rom.sfc"
 python examples/another-world/make_another_world.py "your rom.sfc"
 python examples/doom/make_doom.py "path to/DOOM1.WAD"
+python examples/doom-v2/make_doom.py "path to/DOOM1.WAD"
 ```
 
 [examples/to_dspx.py](examples/to_dspx.py) is how the two ROM hacks moved from DSP-5 to DSP-X.
