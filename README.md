@@ -27,7 +27,7 @@ full. It is frozen, still here, and games made for it keep working: see
 [Inside the program](#inside-the-program) · [The ID check](#the-id-check-and-the-cpu-fallback) ·
 [How the kit builds a program](#how-the-kit-builds-a-program) · [Commands](#ready-made-commands) ·
 [Where the speed comes from](#where-the-speed-comes-from) · [Limits](#limits) ·
-[Examples](#examples) · [Benchmarks](#benchmarks) · [Tests](#tests) · [Layout](#layout)
+[Examples](#examples) · [Benchmarks](#benchmarks) · [Tests](#tests) · [Layout](#layout) · [License](#license)
 
 ## Quick start
 
@@ -481,5 +481,18 @@ docs/testing.md          what was run and how to repeat it
 `build/` and `snes/font.bin` are generated and not stored.
 
 No Nintendo DSP firmware is in this repository, and no menu file. Please keep it that way:
-do not add `DSP1.BIN` to `DSP4.BIN`, their bytes, or their checksums. No license has been
-chosen yet.
+do not add `DSP1.BIN` to `DSP4.BIN`, their bytes, or their checksums.
+
+## License
+
+[MIT](LICENSE). You may use, change and share this work, also in games you sell and without
+publishing your own source. Keep the copyright notice and the license text with it.
+
+It covers this project's own work: the kit, the chip programs, the SNES code, the tools, the
+documentation, and the tech demo. It gives no rights to work that belongs to others:
+
+- Wolfenstein 3-D, Out of This World (Another World) and Doom, their names, code, art and
+  levels. A finished ROM built from one of them contains parts of the original game, and this
+  license does not allow you to share those.
+- Krikzz's EverDrive menu and firmware, and Nintendo's DSP programs. None of them is in this repository.
+- The voice in the tech demo's recordings, which is a Windows text to speech voice.

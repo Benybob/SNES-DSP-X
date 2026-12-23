@@ -31,11 +31,12 @@ SUPER EVERDRIVE X6 (not confirmed on a real console yet)
 
 Never put the files from the "Mesen" folder on a cartridge.
 More: https://github.com/Benybob/SNES-DSP-X/blob/main/docs/run.md
+License: MIT, see LICENSE.txt
 """
 FILES = [("Mesen/DSPX Tech Demo (Mesen).sfc", "tech-demo/DSPX Tech Demo (Mesen).sfc"), ("Mesen/DSPX Hardware Test (Mesen).sfc", "dspx/DSPXTEST (Mesen).sfc"),
          ("Cartridge/DSPX Tech Demo.sfc", "tech-demo/DSPX Tech Demo.sfc"), ("Cartridge/DSPXSHOW.BIN", "tech-demo/DSPXSHOW.BIN"),
          ("Cartridge/DSPX Hardware Test.sfc", "dspx/DSPXTEST.sfc"), ("Cartridge/DSPXTEST.BIN", "dspx/DSPXTEST.BIN")]
 with zipfile.ZipFile(H/"dspx-demo-pack.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-    for name, data in [("READ ME.txt", README.replace("\n", "\r\n").encode())] + [(n, (B/f).read_bytes()) for n, f in FILES]:
+    for name, data in [("READ ME.txt", README.replace("\n", "\r\n").encode()), ("LICENSE.txt", (H.parents[1]/"LICENSE").read_text().replace("\n", "\r\n").encode())] + [(n, (B/f).read_bytes()) for n, f in FILES]:
         i = zipfile.ZipInfo("DSP-X demo pack/" + name, (2026, 12, 23, 0, 0, 0)); i.compress_type = zipfile.ZIP_DEFLATED; z.writestr(i, data)
 print((H/"dspx-demo-pack.zip").stat().st_size, "bytes")

@@ -111,8 +111,8 @@ No Nintendo DSP firmware is in this repository. `DSP1.BIN`, `DSP1B.BIN`,
 `DSP2.BIN`, `DSP3.BIN`, and `DSP4.BIN` on a cart are left as they are.
 Do not paste those files, their bytes, or their checksums into this tree.
 
-No license has been chosen yet. The source here is original work for
-this project. Add a license file when you publish it.
+The source here is original work for this project, under the
+[MIT license](../LICENSE).
 
 ## Build
 

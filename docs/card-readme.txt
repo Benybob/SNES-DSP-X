@@ -14,5 +14,5 @@ appended, for Mesen 2.1.1. It is 40 KB. Leave it in this folder.
 
 The source tree is Documents\snes-dsp5 on the PC that built these
 files. README.md, protocol.md, testing.md, and card.md here are
-the same notes prepared for GitHub. No license has been chosen yet.
+the same notes prepared for GitHub. The license is MIT.
 The program is original and does not contain Nintendo DSP firmware.
