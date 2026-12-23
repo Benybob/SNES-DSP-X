@@ -21,13 +21,27 @@ This project began as **DSP-5**, one fixed program shared by all games. That pro
 full. It is frozen, still here, and games made for it keep working: see
 [docs/dsp5.md](docs/dsp5.md).
 
-**Contents:** [Quick start](#quick-start) · [The big picture](#the-big-picture) ·
+**Contents:** [Why it exists](#why-it-exists) · [Quick start](#quick-start) · [The big picture](#the-big-picture) ·
 [The chip](#the-chip) · [How the program gets into the chip](#how-the-program-gets-into-the-chip) ·
 [How the SNES and the chip talk](#how-the-snes-and-the-chip-talk) ·
 [Inside the program](#inside-the-program) · [The ID check](#the-id-check-and-the-cpu-fallback) ·
 [How the kit builds a program](#how-the-kit-builds-a-program) · [Commands](#ready-made-commands) ·
 [Where the speed comes from](#where-the-speed-comes-from) · [Limits](#limits) ·
-[Examples](#examples) · [Benchmarks](#benchmarks) · [Tests](#tests) · [Layout](#layout) · [License](#license)
+[Examples](#examples) · [Benchmarks](#benchmarks) · [Tests](#tests) · [Layout](#layout) · [License](#license) · [Credits](#credits)
+
+## Why it exists
+
+Some of the best SNES hacks today use the SA-1 or the Super FX, and you need a flash cart that
+supports those chips to play them on a console. Many people don't have one. For them, speeding up a
+game has mostly meant FastROM hacks: the same CPU with faster access to the ROM.
+
+DSP-X is meant as another option for those people. Some carts, like the Super EverDrive X6, can't
+run SA-1 or Super FX games but do have the DSP. With DSP-X it can run a program made for your
+hack, and you can combine it with FastROM.
+
+It doesn't replace an SA-1 or a Super FX. Those chips are much more powerful and can read the
+ROM themselves. The DSP only does math on the numbers you send it, but used well, that is enough
+to make a real difference.
 
 ## Quick start
 
@@ -496,3 +510,12 @@ documentation, and the tech demo. It gives no rights to work that belongs to oth
   license does not allow you to share those.
 - Krikzz's EverDrive menu and firmware, and Nintendo's DSP programs. None of them is in this repository.
 - The voice in the tech demo's recordings, which is a Windows text to speech voice.
+
+## Credits
+
+The idea behind the project is Benybob's: using the DSP as another option for people without an
+SA-1 or Super FX cart, and letting every game bring its own chip program. Benybob also chose the
+games and the goals, and decided what to build next.
+
+Two AI assistants, Claude and Grok, were used throughout development. They wrote most of the code
+and documentation, ran the emulator tests, and worked out many of the technical details.
