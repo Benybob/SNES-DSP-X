@@ -389,6 +389,7 @@ gained under 1 frame per second (fps). Handing over whole walls gained about 5 f
 | [hardware-test](examples/hardware-test/README.md) | measures a real chip, its port, and the save RAM | 470 of 2048 | all tests pass |
 | [tech-demo](examples/tech-demo/README.md) | the chip feeds the screen by DMA: solid 3D, hills on Mode 7, cloth, speech | 2040 of 2048 | 60 fps with 86 to 98% of the CPU free |
 | [wolf3d](examples/wolf3d/README.md) | Wolfenstein 3-D: walls and sprites | 836 of 2048 | the chip adds about 5 fps |
+| [wolf3d-v2](examples/wolf3d-v2/README.md) | version 2 of it: the chip hands out finished copy orders, turning at 60 Hz | 1800 of 2048 | about 37 fps with the chip, 23 without |
 | [another-world](examples/another-world/README.md) | Another World: polygons | 429 of 2048 | the chip adds about 1.4 fps on average |
 | [doom](examples/doom/README.md) | a new Doom engine for the first level | 1236 of 2048 | about 20 fps with the chip, 8 without |
 | [doom-v2](examples/doom-v2/README.md) | version 2 of it: faster, turning at 60 Hz ([in plain English](examples/doom-v2/HOW-IT-WORKS.md)) | 1351 of 2048 | about 28 fps with the chip, 9 without |
@@ -415,6 +416,7 @@ With ready-made single commands, the SNES would have to carry every value in bet
 arctangents that decide where a wall starts and ends, and the division for each column.
 The first version sent single arctangents and gained almost nothing. The gain came with
 `WALL`: one request, many answers, and the chip always works one column ahead.
+[Version 2](examples/wolf3d-v2/README.md) goes the way Doom does: the chip also decides what is hidden.
 
 **Another World.** Everything on the screen is a flat polygon. The chip scales the points,
 walks both edges, and gives one word per row. Shapes that are quicker on the CPU, such as
@@ -438,6 +440,7 @@ Doom that is the free shareware file. Doom also needs the Python package numpy.
 
 ```
 python examples/wolf3d/make_wolf3d.py "your rom.sfc"
+python examples/wolf3d-v2/make_wolf3d.py "your rom.sfc"
 python examples/another-world/make_another_world.py "your rom.sfc"
 python examples/doom/make_doom.py "path to/DOOM1.WAD"
 python examples/doom-v2/make_doom.py "path to/DOOM1.WAD"

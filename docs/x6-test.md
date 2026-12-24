@@ -15,6 +15,7 @@ measured by hand.
 | --- | --- | --- |
 | Hardware Test | `DSPXTEST.BIN` | under 1 minute |
 | Wolfenstein, menu entry **Benchmark** | `DSPXWOLF.BIN` | about 3 minutes |
+| Wolfenstein, version 2, menu entry **Benchmark** | `DSPXWLV2.BIN` | about 3 minutes |
 | Another World Benchmark | `DSPXAW.BIN` | about 2.5 minutes |
 | Doom Benchmark | `DSPXDOOM.BIN` | about 3 minutes |
 | Doom Benchmark, version 2 | `DSPXDMV2.BIN` | about 3 minutes |

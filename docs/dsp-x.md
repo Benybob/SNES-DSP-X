@@ -120,6 +120,9 @@ cmd_scale:
   `init` routine if yours must be.
 - **Tables** go after `.data`, with `.dw`. `.prog` goes back to code.
 - **`.equ NAME 0x20`** names a number.
+- **Data as a command:** a routine named `op_high` gets every command word with bit 15 set, with the
+  word in B, and ends like any command. This saves sending a number before each record; see
+  [Wolfenstein, version 2](../examples/wolf3d-v2/README.md#a-wall-word-by-word).
 - Every routine must end in `ret` or `jmp`. Routines nobody calls are left out.
 
 The chip helps when a few words in lead to a lot of work, and most when the
@@ -143,6 +146,7 @@ print(chip.command(0x10, [300, 0x0180], 1))     # SCALE: 300 * 1.5
 | --- | --- | --- |
 | DSP-5, for every game | 2041 | 7 |
 | [Wolfenstein 3-D](../examples/wolf3d/wolf.toml) alone | 836 | 1212 |
+| [Wolfenstein 3-D, version 2](../examples/wolf3d-v2/chip/gen_chip.py) alone | 1800 | 248 |
 | [Another World](../examples/another-world/aw.toml) alone | 429 | 1619 |
 | [Doom](../examples/doom/chip/doom.toml) alone | 1236 | 812 |
 | [Doom, version 2](../examples/doom-v2/chip/doom.toml) alone | 1351 | 697 |

@@ -96,9 +96,13 @@ def show(r):
         elif tag == "FS":       # frames in each second
             out.append("  frames in each second: " + " ".join(map(str, d.rstrip(b"\0"))))
         elif tag == "WX":       # Wolfenstein only
+            if not w[0] and w[5] != 0xFFFF: out.append(f"  SNES waits for the chip {w[5] / 10:.1f}% and {w[6] / 10:.1f}% of the time")
             if w[0]:
                 out.append(f"  one ATAN2 call: {1e6 * w[0] / lines_s / 256:.0f} microseconds; chip busy {w[3] / 10:.1f}% and {w[4] / 10:.1f}%, SNES waits {w[5] / 10:.1f}% and {w[6] / 10:.1f}% (demo 1, 2)")
             out.append(f"  work RAM in use {w[1]} KB, deepest stack {w[2]} bytes")
+        elif tag == "W2":       # Wolfenstein V2
+            out.append("  chip port: " + {0: "not used", 2: "careful", 3: "quick"}.get(w[0] & 255, "?") + ", view test: " + {0: "not run", 1: "passed", 2: "quick port not to be used"}.get(w[1], "?") +
+                       (f", the test crashed {w[2]} times" if 0 < w[2] < 1000 and w[1] else "") + (", CPU revision 1: no DMA columns" if w[3] else ""))
         elif tag == "TX":
             out.append("  " + d.decode("latin1").rstrip("\0 "))
         else:

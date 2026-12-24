@@ -380,7 +380,8 @@ def link(lib: Library, numbers: dict[str, int], ident: tuple[int, int] | None = 
 
     # Everything the commands reach, and nothing else.
     home = {label: chunk for chunk in lib.chunks for label in chunk.labels}
-    todo = ["read_word", "write_word", *inits, *(c.entry for c in commands.values())]
+    early = [f"    or a, a", "    jsa0 op_high"] if "op_high" in home else []   # a program may take every command word with bit 15 set itself
+    todo = ["read_word", "write_word", *(["op_high"] if early else []), *inits, *(c.entry for c in commands.values())]
     take: set[int] = set()
     while todo:
         label = todo.pop()
@@ -399,7 +400,7 @@ def link(lib: Library, numbers: dict[str, int], ident: tuple[int, int] | None = 
 
     lines = [f"; {code}: made by the DSP-X kit. Do not edit; change the project and build it again.", ".prog", "reset:"]
     lines += [f"    call {init}" for init in inits]
-    lines += ["main:", "    ld 0x0000, trb", "    call read_word", "    ld 0x00FF, tr", "    and tr, a"]
+    lines += ["main:", "    ld 0x0000, trb", "    call read_word", *early, "    ld 0x00FF, tr", "    and tr, a"]
     lines += dispatch({number: commands[name].entry for name, number in numbers.items()})
     lines += ["cmd_unknown:", "    ld 0xFFFF, a", "reply:", "    call write_word", "    jmp main", ""]
     for chunk in chunks:

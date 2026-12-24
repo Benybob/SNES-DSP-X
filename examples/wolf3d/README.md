@@ -3,6 +3,8 @@
 A hack of the SNES release that uses the chip inside the wall renderer. It shows
 what the chip is good for in a real game, and how much it is worth there.
 
+**[Version 2](../wolf3d-v2/README.md) is faster and draws the same pictures.** This page stays the simpler one to learn from.
+
 The original runs at about 15 frames per second (fps). This build runs at 25 to 27 in the
 play tests below, with shaded walls, sprites, floor and ceiling. Rewritten 65816
 code and a larger ROM take it from 15 to about 20. **The chip adds about 5 fps
