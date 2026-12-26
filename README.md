@@ -388,6 +388,7 @@ gained under 1 frame per second (fps). Handing over whole walls gained about 5 f
 | [aim-demo](examples/aim-demo/README.md) | the smallest complete use, with a command of its own | 315 of 2048 | ends on `ALL PASS` |
 | [hardware-test](examples/hardware-test/README.md) | measures a real chip, its port, and the save RAM | 470 of 2048 | all tests pass |
 | [tech-demo](examples/tech-demo/README.md) | the chip feeds the screen by DMA: solid 3D, hills on Mode 7, cloth, speech | 2040 of 2048 | 60 fps with 86 to 98% of the CPU free |
+| [film-demo](examples/film-demo/README.md) | a video player: the chip unpacks picture and sound. With the tool that makes a ROM from a video | 2036 of 2048 | 160x96 at 12 fps, no late frames |
 | [wolf3d](examples/wolf3d/README.md) | Wolfenstein 3-D: walls and sprites | 836 of 2048 | the chip adds about 5 fps |
 | [wolf3d-v2](examples/wolf3d-v2/README.md) | version 2 of it: the chip hands out finished copy orders, turning at 60 Hz | 1800 of 2048 | about 37 fps with the chip, 23 without |
 | [another-world](examples/another-world/README.md) | Another World: polygons | 429 of 2048 | the chip adds about 1.4 fps on average |
@@ -451,7 +452,7 @@ Only the expected ID, the title, and the checksum changed.
 
 ## Benchmarks
 
-Every example except the tech demo has a benchmark with a results page. The results also go to the save RAM:
+Every example except the tech demo and the film demo has a benchmark with a results page. The results also go to the save RAM:
 frames per second, slowest second, time spent waiting for the chip, wrong answers, and a
 check that the finished frames are exactly the emulator's.
 
@@ -508,12 +509,14 @@ do not add `DSP1.BIN` to `DSP4.BIN`, their bytes, or their checksums.
 publishing your own source. Keep the copyright notice and the license text with it.
 
 It covers this project's own work: the kit, the chip programs, the SNES code, the tools, the
-documentation, and the tech demo. It gives no rights to work that belongs to others:
+documentation, the tech demo, and the video player. It gives no rights to work that belongs to others:
 
 - Wolfenstein 3-D, Out of This World (Another World) and Doom, their names, code, art and
   levels. A finished ROM built from one of them contains parts of the original game, and this
   license does not allow you to share those.
 - Krikzz's EverDrive menu and firmware, and Nintendo's DSP programs. None of them is in this repository.
+- The film in the film demo: *Big Buck Bunny*, (c) copyright 2008, Blender Foundation /
+  www.bigbuckbunny.org, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). You may share it with this credit.
 - The voice in the tech demo's recordings, which is a Windows text to speech voice.
 
 ## Credits
