@@ -22,12 +22,14 @@ def main() -> None:
     from tests.test_menu import main as menu_main
     from tests.test_dspx import main as dspx_main
     from tests.test_bench import main as bench_main
+    from tests.test_everdrive_v21 import main as v21_main
 
     host_main()
     demo_main()
     menu_main()
     dspx_main()
     bench_main()
+    v21_main()
 
 
 if __name__ == "__main__":
